@@ -460,11 +460,14 @@ function makeThumb(dataUrl) {
 function savePrompt(text, extra = {}) {
   const prompts = getSavedPrompts();
   const mode = extra.mode || "critic";
+  let title = text.split("\n")[0].slice(0, 60) || "Prompt";
+  if (mode === "wan22") {
+    const pm = /\*\*Positive prompt\*\*[^*\n]*\n+([^\n]+)/i.exec(text);
+    title = "WAN 2.2 · " + ((pm ? pm[1] : text.split("\n")[0]).slice(0, 60) || "Prompt");
+  }
   const entry = {
     at: new Date().toISOString(),
-    title:
-      (mode === "wan22" ? "WAN 2.2 · " : "") +
-      (text.split("\n")[0].slice(0, 60) || "Prompt"),
+    title,
     text,
     mode,
     thumb: extra.thumb || null,
