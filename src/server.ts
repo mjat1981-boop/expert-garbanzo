@@ -1,4 +1,5 @@
 import http from "node:http";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,31 @@ const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generate
 
 const VOICE_WELCOME_MESSAGE =
   "Hey, I'm Lens. Describe your AI photo, or ask me how to make its prompt better.";
+
+function loadEnvFile(): void {
+  if (process.env.MISTRAL_API_KEY) return;
+  let raw: string;
+  try {
+    raw = readFileSync(path.join(PUBLIC_DIR, "..", ".env"), "utf8");
+  } catch {
+    return;
+  }
+  for (const line of raw.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!match) continue;
+    const [, key, rawValue] = match;
+    let value = rawValue.trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadEnvFile();
 
 const apiKey = process.env.MISTRAL_API_KEY;
 const client = apiKey ? new Mistral({ apiKey }) : null;
