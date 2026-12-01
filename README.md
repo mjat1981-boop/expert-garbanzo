@@ -15,10 +15,20 @@ using a voice you cloned from your own audio file.
 - **Pictures back** — ask the agent to edit/regenerate the photo ("show me the
   improved version") and it calls Mistral's built-in `image_generation` tool;
   generated images render inline with a download button.
+- **True image-to-image editing** — tick "✏️ Edit original": your actual photo
+  is sent to FLUX Kontext (`api.blackforestlabs.ai`) with the improved prompt,
+  so faces/structure are preserved pixel-wise. Requires `BFL_API_KEY` (a Black
+  Forest Labs key, separate from Mistral) in `.env`; without it the app falls
+  back to prompt-based generation via Mistral's tool.
 - **Model picker** — choose the chat model in the UI (server-side whitelist).
 - **Saved prompts** — one click on an assistant reply stores its "Better
   prompt" section in `localStorage`, with copy buttons.
-- **History** — chat history persists across reloads (`localStorage`).
+- **History & continuity** — chat history persists across reloads
+  (`localStorage`); the last uploaded photo is re-sent with text follow-ups so
+  the model can keep referring to it, and the voice agent receives the recent
+  chat as context so it remembers previous responses. When you ask to preserve
+  facial features/identity in a regenerated image, the generation prompt gets a
+  detailed face description plus identity-lock keywords.
 - **Voice agent call** — a realtime voice session (mic + speaker in the
   browser) powered by `client.audio.sessions` over LiveKit, with live
   transcripts, a replay button for the agent's last words, and STT/TTS model
@@ -85,3 +95,5 @@ If you edit `public/voice.js`, re-run `npm run bundle`.
 | `VOICE_LLM_MODEL`  | no       | Voice agent LLM (default `mistral-small-latest`)                    |
 | `VOICE_STT_MODEL`  | no       | Voice STT model (default `voxtral-mini-transcribe-realtime-3`)      |
 | `VOICE_TTS_MODEL`  | no       | Voice TTS model (default `voxtral-mini-tts-3`)                      |
+| `BFL_API_KEY`      | no       | Black Forest Labs key; enables the "Edit original" img2img toggle   |
+| `BFL_MODEL`        | no       | BFL model (default `flux-kontext-pro`)                              |

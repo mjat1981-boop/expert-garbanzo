@@ -6,6 +6,7 @@ const input = document.getElementById("prompt");
 const fileInput = document.getElementById("photo");
 const previewsEl = document.getElementById("previews");
 const modelSelect = document.getElementById("model");
+const editModeEl = document.getElementById("edit-mode");
 const sendBtn = document.getElementById("send");
 const voiceBtn = document.getElementById("voice-btn");
 const repeatBtn = document.getElementById("repeat-btn");
@@ -236,7 +237,43 @@ async function send() {
 
   const span = addBubble("assistant", "…");
   let fullReply = "";
+  const editMode = editModeEl.checked && imageDataUrls && imageDataUrls.length > 0;
   try {
+    if (editMode) {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          imageDataUrls,
+          history: history.slice(0, -1),
+          model: modelSelect.value,
+          edit: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      fullReply = data.reply || "";
+      span.textContent = fullReply;
+      for (const src of data.images ?? []) {
+        const wrap = document.createElement("div");
+        wrap.className = "gen-img";
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = "Edited image";
+        const dl = document.createElement("a");
+        dl.href = src;
+        dl.download = "edited.png";
+        dl.textContent = "Download ⬇";
+        dl.className = "dl";
+        wrap.appendChild(img);
+        wrap.appendChild(dl);
+        span.parentElement.insertBefore(wrap, span);
+      }
+      history.push({ role: "assistant", content: fullReply });
+      saveHistory();
+      return;
+    }
     const res = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -386,6 +423,14 @@ voiceBtn.addEventListener("click", async () => {
       },
       onError: (message) => {
         voiceStatus.textContent = `Error: ${message}`;
+      },
+      onAudioTrack: (e) => {
+        if (e.source !== "remote") return;
+        const el = document.getElementById("voice-audio");
+        el.srcObject = new MediaStream([e.track]);
+        el.play().catch((err) => {
+          voiceStatus.textContent = `Audio blocked by browser — click the page, then Replay. (${err.name})`;
+        });
       },
     });
   } catch (err) {

@@ -322,3 +322,11 @@ header p {
   opacity: 0.5;
   cursor: default;
 }
+
+.edit-toggle {
+  font-size: 0.8rem;
+  color: #9aa3b2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}

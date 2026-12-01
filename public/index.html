@@ -59,10 +59,14 @@
             autocomplete="off"
           />
           <select id="model" title="Chat model"></select>
+          <label class="edit-toggle" title="Send the original photo to FLUX Kontext for true image-to-image editing (needs BFL_API_KEY on the server)">
+            <input id="edit-mode" type="checkbox" /> ✏️ Edit original
+          </label>
           <button id="send" type="submit">Send</button>
         </div>
       </form>
     </main>
+    <audio id="voice-audio" autoplay playsinline></audio>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

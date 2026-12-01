@@ -50,6 +50,9 @@ const VOICE_LLM_MODEL = process.env.VOICE_LLM_MODEL ?? "mistral-small-latest";
 const VOICE_STT_MODEL =
   process.env.VOICE_STT_MODEL ?? "voxtral-mini-transcribe-realtime-3";
 const VOICE_TTS_MODEL = process.env.VOICE_TTS_MODEL ?? "voxtral-mini-tts-3";
+const BFL_API_KEY = process.env.BFL_API_KEY ?? "";
+const BFL_MODEL = process.env.BFL_MODEL ?? "flux-kontext-pro";
+const BFL_BASE_URL = "https://api.blackforestlabs.ai/v1";
 const MAX_BODY_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
 
@@ -156,16 +159,15 @@ type ParsedChat = {
   imageDataUrls: string[];
   history: HistoryMessage[];
   model: string;
+  edit: boolean;
 };
 
 function parseChatBody(body: unknown): ParsedChat {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new HttpError(400, "Expected a JSON object body");
   }
-  const { message, imageDataUrl, imageDataUrls, history, model } = body as Record<
-    string,
-    unknown
-  >;
+  const { message, imageDataUrl, imageDataUrls, history, model, edit } =
+    body as Record<string, unknown>;
   if (message !== undefined && typeof message !== "string") {
     throw new HttpError(400, "'message' must be a string");
   }
@@ -223,6 +225,7 @@ function parseChatBody(body: unknown): ParsedChat {
     imageDataUrls: images,
     history: hist,
     model: effectiveModel,
+    edit: edit === true,
   };
 }
 
@@ -320,6 +323,59 @@ async function collectImages(
   return { images, cleanText: text.trim() };
 }
 
+async function bflKontextEdit(
+  prompt: string,
+  imageDataUrl: string,
+): Promise<string> {
+  const res = await fetch(`${BFL_BASE_URL}/${BFL_MODEL}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${BFL_API_KEY}`,
+    },
+    body: JSON.stringify({
+      prompt,
+      image_url: imageDataUrl,
+      output_format: "png",
+    }),
+  });
+  if (!res.ok) {
+    throw new HttpError(
+      502,
+      `Image-edit provider error ${res.status}: ${(await res.text()).slice(0, 300)}`,
+    );
+  }
+  const task = (await res.json()) as { polling_url?: string };
+  if (!task.polling_url) {
+    throw new HttpError(502, "Image-edit provider returned no polling URL");
+  }
+  for (let attempt = 0; attempt < 60; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const poll = await fetch(task.polling_url, {
+      headers: { Authorization: `Bearer ${BFL_API_KEY}` },
+    });
+    if (!poll.ok) {
+      throw new HttpError(502, `Image-edit poll error ${poll.status}`);
+    }
+    const status = (await poll.json()) as {
+      status?: string;
+      result?: { sample?: string };
+    };
+    if (status.status === "Ready" && status.result?.sample) {
+      return status.result.sample;
+    }
+    if (status.status === "Error" || status.status === "Failed") {
+      throw new HttpError(502, "Image-edit generation failed upstream");
+    }
+  }
+  throw new HttpError(504, "Image-edit generation timed out");
+}
+
+function extractBetterPrompt(reply: string): string {
+  const match = /\*\*Better prompt\*\*\s*([\s\S]+)/i.exec(reply);
+  return (match ? match[1] : reply).trim();
+}
+
 async function handleChat(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -327,6 +383,37 @@ async function handleChat(
   const mistral = requireClient();
   const parsed = parseChatBody(await readJson(req));
   const messages = buildMessages(parsed);
+
+  if (parsed.edit && parsed.imageDataUrls.length > 0 && BFL_API_KEY) {
+    const completion = await mistral.chat.complete({
+      model: parsed.model,
+      messages,
+      temperature: 0.7,
+    });
+    const choice = completion.choices?.[0];
+    const chunks: unknown[] = [];
+    const addContent = (content: unknown): void => {
+      if (typeof content === "string")
+        chunks.push({ type: "text", text: content });
+      else if (Array.isArray(content)) chunks.push(...content);
+    };
+    addContent(choice?.message?.content);
+    for (const delta of choice?.messages ?? []) addContent(delta.content);
+    const reply = contentToText(chunks);
+    const editedUrl = await bflKontextEdit(
+      extractBetterPrompt(reply),
+      parsed.imageDataUrls[0],
+    );
+    sendJson(res, 200, {
+      reply:
+        reply +
+        "\n\n_Edited with FLUX Kontext — your original photo was sent as the reference image._",
+      images: [editedUrl],
+      model: parsed.model,
+      via: "bfl-kontext",
+    });
+    return;
+  }
 
   const completion = await mistral.chat.complete({
     model: parsed.model,
