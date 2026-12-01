@@ -74,7 +74,7 @@ You also have an image_generation tool. Whenever the user wants the improved pho
 After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt".`;
 
 const REPLY_STRUCTURE = `
-When the user sends photo(s), structure the reply in these sections:
+When the user sends a NEW photo, structure the reply in these sections:
 
 **What I see** — a neutral, plain description: subject, setting, colors, composition, style.
 
@@ -86,11 +86,14 @@ When the user sends photo(s), structure the reply in these sections:
 
 **Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.`;
 
-function buildSystemPrompt(persona: string): string {
+function buildSystemPrompt(persona: string, newImage: boolean): string {
   const p = persona.trim().slice(0, 500);
   return (
     SYSTEM_BASE +
     REPLY_STRUCTURE +
+    (newImage
+      ? ""
+      : "\n\nThe user is asking a follow-up about an earlier photo — any attached image is context from the conversation, NOT a new photo request. Answer their actual question directly and conversationally. Do NOT repeat the What-I-see / What-I-like / What-I-don't-like / Critique / Better-prompt structure unless they explicitly ask you to critique again or ask for a new prompt.") +
     (p
       ? `\n\nPersona: adopt the perspective, vocabulary, and priorities of this persona for every reply — what it sees, what it likes, and what it doesn't like: ${p}`
       : "")
@@ -216,13 +219,14 @@ type ParsedChat = {
   edit: boolean;
   aspectRatio: string;
   persona: string;
+  newImage: boolean;
 };
 
 function parseChatBody(body: unknown): ParsedChat {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new HttpError(400, "Expected a JSON object body");
   }
-  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio, persona } =
+  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio, persona, newImage } =
     body as Record<string, unknown>;
   if (message !== undefined && typeof message !== "string") {
     throw new HttpError(400, "'message' must be a string");
@@ -265,6 +269,9 @@ function parseChatBody(body: unknown): ParsedChat {
   if (personaText.length > 2000) {
     throw new HttpError(400, "'persona' is too long (max 2000 characters)");
   }
+  if (newImage !== undefined && typeof newImage !== "boolean") {
+    throw new HttpError(400, "'newImage' must be a boolean");
+  }
   return {
     message: message ?? "",
     imageDataUrls: images,
@@ -273,6 +280,7 @@ function parseChatBody(body: unknown): ParsedChat {
     edit: edit === true,
     aspectRatio: ratio,
     persona: personaText,
+    newImage: newImage === undefined ? images.length > 0 : newImage,
   };
 }
 
@@ -392,7 +400,7 @@ function contentToText(content: unknown): string {
 
 function buildMessages(parsed: ParsedChat): ChatCompletionRequest["messages"] {
   const messages: ChatCompletionRequest["messages"] = [
-    { role: "system", content: buildSystemPrompt(parsed.persona) },
+    { role: "system", content: buildSystemPrompt(parsed.persona, parsed.newImage) },
     ...parsed.history,
   ];
   let text = parsed.message || "Critique this photo and give me a better prompt.";

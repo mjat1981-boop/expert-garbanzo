@@ -741,7 +741,8 @@ async function send() {
   const text = input.value.trim();
   if (!text && pendingImages.length === 0) return;
   const images = pendingImages;
-  if (images.length > 0) lastImage = images[0];
+  const newImage = images.length > 0;
+  if (newImage) lastImage = images[0];
   const imageDataUrls =
     images.length > 0 ? images : lastImage ? [lastImage] : undefined;
   addBubble("user", text || `(${images.length} photo${images.length > 1 ? "s" : ""})`, images[0], images.slice(1));
@@ -771,6 +772,7 @@ async function send() {
           edit: true,
           aspectRatio: aspectEl.value,
           persona: personaValue(),
+          newImage,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -814,6 +816,7 @@ async function send() {
         model: modelSelect.value,
         aspectRatio: aspectEl.value,
         persona: personaValue(),
+        newImage,
       }),
     });
     if (!res.ok || !res.body) {
