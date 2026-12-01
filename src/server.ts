@@ -110,9 +110,9 @@ Reply with exactly these sections:
 
 **Positive prompt** — HARD LIMIT: 30 words or fewer (count the words and report the count). Follow this formula exactly (per the Wan image-to-video prompt guide: the picture already sets who/where/style, so never re-describe it):
 1. One main action (e.g. "she turns her head", "the dog runs towards the camera").
-2. One camera move, or "fixed camera" if only the subject should move.
-3. One speed word: slowly, gently, quickly.
-4. Optional natural details: hair or clothes in the wind, water rippling, light flickering.
+2. One camera move from this list, or "fixed camera" if only the subject should move: slow push-in, slow pull-out, pan left, pan right, orbit around the subject, tracking shot, handheld camera.
+3. One speed word from this list: slowly, gently, quickly.
+4. Optional natural details from this list: hair moving in the breeze, blinking naturally, clothes moving in the wind, soft light flicker (also fine: water rippling).
 Good example: "she slowly turns her head and smiles, hair moving in the breeze, slow push-in". Bad example: "a beautiful woman in a red dress standing in a park" (describes the picture, no movement).
 Keep it short: about one action and one camera move per 5-second part — many events in one part looks rushed or smeared. For a multi-part video, output one prompt per part as separate lines (line 1 = part 2, line 2 = part 3, ...; a blank line reuses the main prompt), each ≤ 30 words, and make each part continue from where the last one ended (part 1 "she turns to the camera", part 2 "she smiles and waves").
 
