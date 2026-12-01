@@ -6,9 +6,10 @@
   "type": "module",
   "scripts": {
     "bundle": "esbuild public/voice.js --bundle --format=esm --platform=browser --outfile=public/voice.bundle.js",
+    "check:ui": "esbuild public/app.js --bundle --format=esm --outfile=/dev/null",
     "predev": "node -e \"if(!require('fs').existsSync('.env')){require('fs').writeFileSync('.env','MISTRAL_API_KEY=\\n# PORT=3000\\n')}\"",
     "dev": "npm run bundle && node --env-file-if-exists=.env --watch --import tsx src/server.ts",
-    "build": "tsc && npm run bundle",
+    "build": "tsc && npm run bundle && npm run check:ui",
     "start": "node --env-file-if-exists=.env dist/server.js"
   },
   "dependencies": {

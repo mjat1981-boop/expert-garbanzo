@@ -840,7 +840,7 @@ voiceBtn.addEventListener("click", async () => {
           toast("Voice call saved to chat history", "info");
         }
         transcriptSpans.clear();
-      }
+      },
       onError: (message) => {
         voiceStatus.textContent = `Error: ${message}`;
         toast(message);
