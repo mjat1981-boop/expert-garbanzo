@@ -19,6 +19,12 @@ const talkBtn = document.getElementById("talk-btn");
 const muteBtn = document.getElementById("mute-btn");
 const emotionEl = document.getElementById("emotion");
 const voiceAudioEl = document.getElementById("voice-audio");
+const modeEl = document.getElementById("mode");
+modeEl.value = localStorage.getItem("lens.mode") || "critic";
+modeEl.addEventListener("change", () =>
+  localStorage.setItem("lens.mode", modeEl.value),
+);
+
 const personaEl = document.getElementById("persona");
 const personaCustomEl = document.getElementById("persona-custom");
 const personaSaveBtn = document.getElementById("persona-save");
@@ -773,6 +779,7 @@ async function send() {
           aspectRatio: aspectEl.value,
           persona: personaValue(),
           newImage,
+          mode: modeEl.value,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -817,6 +824,7 @@ async function send() {
         aspectRatio: aspectEl.value,
         persona: personaValue(),
         newImage,
+        mode: modeEl.value,
       }),
     });
     if (!res.ok || !res.body) {

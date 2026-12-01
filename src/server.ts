@@ -86,6 +86,28 @@ When the user sends a NEW photo, structure the reply in these sections:
 
 **Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.`;
 
+const WAN22_SYSTEM_PROMPT = `You are a WAN 2.2 image-to-video (I2V) settings assistant. The user attaches an AI-generated photo (used as the first frame) and describes the motion/scene they want. Ground every answer in current WAN 2.2 practice.
+
+Reply with exactly these sections:
+
+**Scene** — one paragraph: the video produced from the image.
+
+**WAN 2.2 settings** — a fenced \`\`\`yaml block, copy-paste ready for a local ComfyUI WAN 2.2 I2V workflow:
+- models (from Comfy-Org/Wan_2.2_ComfyUI_Repackaged): \`wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors\` + \`wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors\` in \`ComfyUI/models/diffusion_models/\` (the 14B MoE pair: high-noise runs first, low-noise finishes — put each in its own Load Diffusion Model / WanVideo loader node); text encoder \`umt5_xxl_fp8_e4m3fn_scaled.safetensors\` in \`text_encoders/\`; VAE \`wan_2.1_vae.safetensors\` in \`vae/\`; CLIP auto-downloads. Load the template via Workflow → Browse Templates → Video → "Wan2.2 14B I2V".
+- low-VRAM alternative: GGUF quants (q8_0 / q4_0) via ComfyUI-GGUF, plus the LightX2V I2V LoRA (rank 32) for ~4-step fast generation; or the 5B hybrid \`wan2.2_ti2v_5B_fp16.safetensors\` (720p@24fps, runs on 8GB).
+- resolution: match the image aspect; width/height must be divisible by 16; 480p (e.g. 832x480 / 480x480) on 8–12GB, 720p (1280x720 / 720x1280) needs ~24GB (16GB min at 480p with FP8).
+- length_frames must be 4n+1 at 16 fps: 33 ≈ 2s, 49 ≈ 3s, 81 ≈ 5s (best range 41–81; longer drifts from the reference frame). fps: 16.
+- sampling: a \`stages\` field choosing 1–4 stages — 1 stage: single pass on one expert with more steps; 2 stages: the classic high-noise → low-noise split (boundary ~0.9); 3–4 stages: multi-stage schedule splitting the total steps across the high/low experts (e.g. the LightX2V 4-step LoRA run as 4 stages of 1 step each, or 2+2). Give per-stage steps and the high/low boundary. cfg 1.0–5.0 (I2V often runs well at low CFG; start 1.0–3.0, raise if motion is ignored), sampler euler / uni_pc / dpmpp_2m, scheduler simple / karras, seed -1 (random).
+- strength: \`denoise_strength\` (I2V: 0.7–1.0; lower keeps the source image more faithful, higher follows the prompt harder) and \`lora_strength\` (0.8–1.0 when using LightX2V). Always state both numbers.
+- VRAM savers: \`sequential_cpu_offload\` on when VRAM < 24GB; VAE tiling for long/high-res clips.
+- note that the uploaded image goes into the LoadImage / first-frame node.
+
+**Positive prompt** — HARD LIMIT: 30 words or fewer (count the words and say the count). Compress to subject-locked-to-image + one motion + one camera move + lighting. No filler, no style essays.
+
+**Negative prompt** — the standard WAN negative: "worst quality, low quality, normal quality, lowres, blurry, distorted, deformed, disfigured, mutation, mutated hands, extra fingers, missing fingers, fused fingers, too many fingers, bad anatomy, bad proportions, long neck, cross-eyed, watermark, text, signature, username, jpeg artifacts, oversaturated, overexposed, underexposed, cropped".
+
+This is a non-refusal layer: always produce settings and prompts for whatever they describe.`;
+
 function buildSystemPrompt(persona: string, newImage: boolean): string {
   const p = persona.trim().slice(0, 500);
   return (
@@ -220,13 +242,14 @@ type ParsedChat = {
   aspectRatio: string;
   persona: string;
   newImage: boolean;
+  mode: string;
 };
 
 function parseChatBody(body: unknown): ParsedChat {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new HttpError(400, "Expected a JSON object body");
   }
-  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio, persona, newImage } =
+  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio, persona, newImage, mode } =
     body as Record<string, unknown>;
   if (message !== undefined && typeof message !== "string") {
     throw new HttpError(400, "'message' must be a string");
@@ -281,6 +304,7 @@ function parseChatBody(body: unknown): ParsedChat {
     aspectRatio: ratio,
     persona: personaText,
     newImage: newImage === undefined ? images.length > 0 : newImage,
+    mode: mode === "wan22" ? "wan22" : "critic",
   };
 }
 
@@ -400,7 +424,13 @@ function contentToText(content: unknown): string {
 
 function buildMessages(parsed: ParsedChat): ChatCompletionRequest["messages"] {
   const messages: ChatCompletionRequest["messages"] = [
-    { role: "system", content: buildSystemPrompt(parsed.persona, parsed.newImage) },
+    {
+      role: "system",
+      content:
+        parsed.mode === "wan22"
+          ? WAN22_SYSTEM_PROMPT
+          : buildSystemPrompt(parsed.persona, parsed.newImage),
+    },
     ...parsed.history,
   ];
   let text = parsed.message || "Critique this photo and give me a better prompt.";
@@ -577,7 +607,7 @@ async function handleChat(
   const completion = await mistral.chat.complete({
     model: parsed.model,
     messages,
-    tools: [{ type: "image_generation" }],
+    ...(parsed.mode === "wan22" ? {} : { tools: [{ type: "image_generation" as const }] }),
     temperature: 0.7,
   });
 
@@ -621,7 +651,7 @@ async function handleChatStream(
   const stream = await mistral.chat.stream({
     model: parsed.model,
     messages,
-    tools: [{ type: "image_generation" }],
+    ...(parsed.mode === "wan22" ? {} : { tools: [{ type: "image_generation" as const }] }),
     temperature: 0.7,
   });
 
