@@ -121,7 +121,7 @@ function requireClient(): Mistral {
 
 type HistoryMessage = { role: "user" | "assistant"; content: string };
 
-const IMAGE_DATA_URL_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/;
+const IMAGE_DATA_URL_RE = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+$/;
 
 function parseChatBody(body: unknown): {
   message: string;
@@ -141,7 +141,7 @@ function parseChatBody(body: unknown): {
   ) {
     throw new HttpError(
       400,
-      "'imageDataUrl' must be a base64 data URL of an image (png, jpeg, webp, gif)",
+      "'imageDataUrl' must be a base64 data URL of an image (image/*)",
     );
   }
   if (!message && !imageDataUrl) {
