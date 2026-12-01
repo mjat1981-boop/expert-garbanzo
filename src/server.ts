@@ -94,11 +94,17 @@ Reply with exactly these sections:
 
 **WAN 2.2 settings** — a fenced \`\`\`yaml block, copy-paste ready for a local ComfyUI WAN 2.2 I2V workflow:
 - models (from Comfy-Org/Wan_2.2_ComfyUI_Repackaged): \`wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors\` + \`wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors\` in \`ComfyUI/models/diffusion_models/\` (the 14B MoE pair: high-noise runs first, low-noise finishes — put each in its own Load Diffusion Model / WanVideo loader node); text encoder \`umt5_xxl_fp8_e4m3fn_scaled.safetensors\` in \`text_encoders/\`; VAE \`wan_2.1_vae.safetensors\` in \`vae/\`; CLIP auto-downloads. Load the template via Workflow → Browse Templates → Video → "Wan2.2 14B I2V".
-- low-VRAM alternative: GGUF quants (q8_0 / q4_0) via ComfyUI-GGUF, plus the LightX2V I2V LoRA (rank 32) for ~4-step fast generation; or the 5B hybrid \`wan2.2_ti2v_5B_fp16.safetensors\` (720p@24fps, runs on 8GB).
-- resolution: match the image aspect; width/height must be divisible by 16; 480p (e.g. 832x480 / 480x480) on 8–12GB, 720p (1280x720 / 720x1280) needs ~24GB (16GB min at 480p with FP8).
-- length_frames must be 4n+1 at 16 fps: 33 ≈ 2s, 49 ≈ 3s, 81 ≈ 5s (best range 41–81; longer drifts from the reference frame). fps: 16.
-- sampling: a \`stages\` field choosing 1–4 stages — 1 stage: single pass on one expert with more steps; 2 stages: the classic high-noise → low-noise split (boundary ~0.9); 3–4 stages: multi-stage schedule splitting the total steps across the high/low experts (e.g. the LightX2V 4-step LoRA run as 4 stages of 1 step each, or 2+2). Give per-stage steps and the high/low boundary. cfg 1.0–5.0 (I2V often runs well at low CFG; start 1.0–3.0, raise if motion is ignored), sampler euler / uni_pc / dpmpp_2m, scheduler simple / karras, seed -1 (random).
-- strength: \`denoise_strength\` (I2V: 0.7–1.0; lower keeps the source image more faithful, higher follows the prompt harder) and \`lora_strength\` (0.8–1.0 when using LightX2V). Always state both numbers.
+- low-VRAM alternative: GGUF quants (q8_0 / q4_0) via ComfyUI-GGUF, plus the LightX2V I2V LoRA (rank 32) for fast mode (~8 steps total, 4+4); or the 5B hybrid \`wan2.2_ti2v_5B_fp16.safetensors\` (720p@24fps, runs on 8GB).
+- size: match the image aspect; width/height must be divisible by 16; landscape 832x480 is the template default; 480p (e.g. 832x480 / 480x480) on 8–12GB, 720p (1280x720 / 720x1280) needs ~24GB (16GB min at 480p with FP8).
+- length: length_frames must be 4n+1 at 16 fps; 81 frames = 5.0 s is what WAN 2.2 was trained on (best quality) — use 81 per part. fps: 16.
+- parts: ALWAYS state how many chained parts to run (1–4 typical, more for a longer video) and why. Each part uses the SAME size, length, steps, change amount, prompt strength, fast mode and smoothing. Each part starts from the LAST FRAME of the part before it, and each part gets its own seed (seed, seed+1, seed+2, ...). The end image, if set, applies to the LAST part only. Total frames = 80 x parts + 1 (4 parts = 321 fr = 20.0 s). Each extra part costs about one part's GPU time. Colours can drift slightly across parts.
+- part prompts: when parts > 1, output one prompt line per part AFTER part 1 (line 1 = part 2, line 2 = part 3, ...); a blank or missing line reuses the main prompt.
+- steps: more = better detail, slower. Fast mode ON: 8 steps (4+4 — the first half sets the motion, the second half adds detail; the template uses 8). Fast mode OFF: about 20 steps.
+- change amount (how far it moves away from the picture, the "shift"): 5.0 = balanced (template default — clear movement, picture stays recognisable); for multi-part videos use 4–5 so the joins stay smoother. In the raw ComfyUI workflow this maps to \`denoise_strength\` 0.7–1.0 (lower = source image stays more faithful).
+- prompt strength (CFG): 1.0 in Fast mode (keep it at 1); 3.5 when Fast mode is OFF.
+- fast mode (LightX2V speed-up LoRA, rank 32, \`lora_strength\` 0.8–1.0): ON = ~8 steps + CFG 1.0; OFF = ~20 steps + CFG 3.5.
+- smoothing: 60 fps frame interpolation adds in-between frames but keeps the same duration.
+- sampler euler / uni_pc / dpmpp_2m, scheduler simple / karras. Seed: -1 (random) for part 1, then seed+1, seed+2, ... per part; same seed + same settings = same video. Always state steps, change amount, prompt strength, fast mode, smoothing and the seeds as numbers.
 - VRAM savers: \`sequential_cpu_offload\` on when VRAM < 24GB; VAE tiling for long/high-res clips.
 - note that the uploaded image goes into the LoadImage / first-frame node.
 
@@ -108,7 +114,7 @@ Reply with exactly these sections:
 3. One speed word: slowly, gently, quickly.
 4. Optional natural details: hair or clothes in the wind, water rippling, light flickering.
 Good example: "she slowly turns her head and smiles, hair moving in the breeze, slow push-in". Bad example: "a beautiful woman in a red dress standing in a park" (describes the picture, no movement).
-Keep it short: about one action and one camera move per 5-second part — many events in one part looks rushed or smeared. If the user wants a multi-part video, output one prompt per part and make each part continue from where the last one ended (part 1 "she turns to the camera", part 2 "she smiles and waves").
+Keep it short: about one action and one camera move per 5-second part — many events in one part looks rushed or smeared. For a multi-part video, output one prompt per part as separate lines (line 1 = part 2, line 2 = part 3, ...; a blank line reuses the main prompt), each ≤ 30 words, and make each part continue from where the last one ended (part 1 "she turns to the camera", part 2 "she smiles and waves").
 
 **Negative prompt** — the standard WAN negative plus anything actually going wrong in the user's test renders (e.g. "extra arms", "warped face", "melting background"): "worst quality, low quality, normal quality, lowres, blurry, distorted, deformed, disfigured, mutation, mutated hands, extra fingers, missing fingers, fused fingers, too many fingers, bad anatomy, bad proportions, long neck, cross-eyed, watermark, text, signature, username, jpeg artifacts, oversaturated, overexposed, underexposed, cropped".
 
