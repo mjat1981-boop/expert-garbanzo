@@ -243,6 +243,14 @@ async function handleChat(
   const rawReply = contentToText(chunks);
 
   const images: string[] = [];
+  const seen = new Set<string>();
+  const pushImage = (url: string): void => {
+    if (!seen.has(url)) {
+      seen.add(url);
+      images.push(url);
+    }
+  };
+
   for (const chunk of chunks) {
     if (typeof chunk !== "object" || chunk === null) continue;
     const c = chunk as {
@@ -255,15 +263,37 @@ async function handleChat(
         typeof c.imageUrl === "string"
           ? c.imageUrl
           : (c.imageUrl as { url?: string } | undefined)?.url;
-      if (url) images.push(url);
+      if (url) pushImage(url);
     } else if ((c.type === "file" || c.type === "tool_file") && c.fileId) {
       const signed = await mistral.files.getSignedUrl({ fileId: c.fileId });
-      images.push(signed.url);
+      pushImage(signed.url);
     }
   }
 
+  let text = rawReply;
+  text = text.replace(
+    /!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g,
+    (_m: string, url: string) => {
+      pushImage(url);
+      return "";
+    },
+  );
+  text = text.replace(
+    /\{\s*"url"\s*:\s*"(https?:\/\/[^"]+)"[^}]*\}/g,
+    (_m: string, url: string) => {
+      pushImage(url);
+      return "";
+    },
+  );
+  for (const url of
+    text.match(
+      /https?:\/\/[^\s"'<>]+\.(?:jpe?g|png|webp|gif)(?:\?[^\s"'<>]*)?/gi,
+    ) ?? []) {
+    pushImage(url);
+  }
+
   const reply =
-    rawReply || (images.length > 0 ? "Here is the regenerated image:" : "");
+    text.trim() || (images.length > 0 ? "Here is the regenerated image:" : "");
   sendJson(res, 200, { reply, images });
 }
 
