@@ -1,0 +1,23 @@
+{
+  "name": "ai-photo-critic",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal chat web app that critiques AI-generated photos and suggests better prompts, powered by the Mistral API.",
+  "type": "module",
+  "scripts": {
+    "bundle": "esbuild public/voice.js --bundle --format=esm --platform=browser --outfile=public/voice.bundle.js",
+    "dev": "npm run bundle && node --env-file-if-exists=.env --import tsx/watch src/server.ts",
+    "build": "tsc && npm run bundle",
+    "start": "node --env-file-if-exists=.env dist/server.js"
+  },
+  "dependencies": {
+    "@mistralai/mistralai": "^4.0.0",
+    "livekit-client": "^2.26.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

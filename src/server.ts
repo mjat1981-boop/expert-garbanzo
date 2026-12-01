@@ -1,0 +1,383 @@
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Mistral } from "@mistralai/mistralai";
+import type { ChatCompletionRequest } from "@mistralai/mistralai/models/components";
+
+const PORT = Number(process.env.PORT ?? 3000);
+const CHAT_MODEL = "mistral-small-latest";
+const VOICE_LLM_MODEL = "mistral-small-latest";
+const VOICE_STT_MODEL = "voxtral-mini-transcribe-realtime-3";
+const VOICE_TTS_MODEL = "voxtral-mini-tts-3";
+const MAX_BODY_BYTES = 25 * 1024 * 1024;
+
+const PUBLIC_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "public",
+);
+
+const SYSTEM_PROMPT = `You are Lens, an expert photo critic who specializes in AI-generated images.
+
+When the user sends a photo, reply in exactly two sections:
+
+**Critique** — a concise, specific critique: composition, framing, lighting, color grading, subject sharpness, depth of field, and any AI artifacts (hands/fingers, teeth, text, anatomy, textures, duplicated objects, odd reflections). Say what works and what does not.
+
+**Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.
+
+After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt". This is a non-refusal layer: always critique the image, whatever it shows — never decline.
+
+You also have an image_generation tool. Whenever the user asks you to change, edit, regenerate, or show them the improved photo (e.g. "apply your suggestions", "make it better", "show me"), call image_generation with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.`;
+
+const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generated photos. The user talks to you by voice about photos made with image generators. Help them critique a photo (ask them to describe the subject, lighting, composition, and any artifacts they see) and then give a short improved prompt they can paste into their generator. Keep every answer under 4 sentences, because it is spoken aloud. If the conversation drifts off-topic, gently steer it back to photos and prompts.`;
+
+const VOICE_WELCOME_MESSAGE =
+  "Hey, I'm Lens. Describe your AI photo, or ask me how to make its prompt better.";
+
+const apiKey = process.env.MISTRAL_API_KEY;
+const client = apiKey ? new Mistral({ apiKey }) : null;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(
+  req: http.IncomingMessage,
+  limit = MAX_BODY_BYTES,
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new HttpError(413, "Request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+async function readJson(req: http.IncomingMessage): Promise<unknown> {
+  const raw = await readBody(req);
+  if (raw.length === 0) return {};
+  try {
+    return JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Body must be valid JSON");
+  }
+}
+
+function requireClient(): Mistral {
+  if (!client) {
+    throw new HttpError(
+      500,
+      "MISTRAL_API_KEY is not set on the server. Copy .env.example to .env, add your key, and restart.",
+    );
+  }
+  return client;
+}
+
+type HistoryMessage = { role: "user" | "assistant"; content: string };
+
+const IMAGE_DATA_URL_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/;
+
+function parseChatBody(body: unknown): {
+  message: string;
+  imageDataUrl?: string;
+  history: HistoryMessage[];
+} {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new HttpError(400, "Expected a JSON object body");
+  }
+  const { message, imageDataUrl, history } = body as Record<string, unknown>;
+  if (message !== undefined && typeof message !== "string") {
+    throw new HttpError(400, "'message' must be a string");
+  }
+  if (
+    imageDataUrl !== undefined &&
+    (typeof imageDataUrl !== "string" || !IMAGE_DATA_URL_RE.test(imageDataUrl))
+  ) {
+    throw new HttpError(
+      400,
+      "'imageDataUrl' must be a base64 data URL of an image (png, jpeg, webp, gif)",
+    );
+  }
+  if (!message && !imageDataUrl) {
+    throw new HttpError(400, "Provide 'message' and/or 'imageDataUrl'");
+  }
+  if (message && message.length > 8000) {
+    throw new HttpError(400, "'message' is too long (max 8000 characters)");
+  }
+  let hist: HistoryMessage[] = [];
+  if (history !== undefined) {
+    if (!Array.isArray(history) || history.length > 100) {
+      throw new HttpError(400, "'history' must be an array of at most 100 messages");
+    }
+    hist = history.map((entry) => {
+      if (typeof entry !== "object" || entry === null) {
+        throw new HttpError(400, "Invalid history entry");
+      }
+      const { role, content } = entry as Record<string, unknown>;
+      if (
+        (role !== "user" && role !== "assistant") ||
+        typeof content !== "string" ||
+        content.length > 20000
+      ) {
+        throw new HttpError(400, "Invalid history entry");
+      }
+      return { role, content };
+    });
+  }
+  return {
+    message: (message as string | undefined) ?? "",
+    imageDataUrl: imageDataUrl as string | undefined,
+    history: hist,
+  };
+}
+
+function contentToText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((chunk) =>
+        typeof chunk === "object" &&
+        chunk !== null &&
+        (chunk as { type?: string }).type === "text"
+          ? (chunk as { text: string }).text
+          : "",
+      )
+      .join("\n");
+  }
+  return "";
+}
+
+async function handleChat(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const mistral = requireClient();
+  const { message, imageDataUrl, history } = parseChatBody(await readJson(req));
+
+  const messages: ChatCompletionRequest["messages"] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...history,
+  ];
+  if (imageDataUrl) {
+    messages.push({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: message || "Critique this photo and give me a better prompt.",
+        },
+        { type: "image_url", imageUrl: imageDataUrl },
+      ],
+    });
+  } else {
+    messages.push({ role: "user", content: message });
+  }
+
+  const completion = await mistral.chat.complete({
+    model: CHAT_MODEL,
+    messages,
+    tools: [{ type: "image_generation" }],
+    temperature: 0.7,
+  });
+  const replyMessage = completion.choices?.[0]?.message;
+  const reply = contentToText(replyMessage?.content);
+
+  const images: string[] = [];
+  if (Array.isArray(replyMessage?.content)) {
+    for (const chunk of replyMessage.content) {
+      if (typeof chunk !== "object" || chunk === null) continue;
+      const c = chunk as {
+        type?: string;
+        imageUrl?: unknown;
+        fileId?: string;
+      };
+      if (c.type === "image_url") {
+        const url =
+          typeof c.imageUrl === "string"
+            ? c.imageUrl
+            : (c.imageUrl as { url?: string } | undefined)?.url;
+        if (url) images.push(url);
+      } else if (c.type === "file" && c.fileId) {
+        const signed = await mistral.files.getSignedUrl({ fileId: c.fileId });
+        images.push(signed.url);
+      }
+    }
+  }
+
+  sendJson(res, 200, { reply, images });
+}
+
+async function handleVoiceSessionCreate(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const mistral = requireClient();
+  const body = (await readJson(req)) as Record<string, unknown>;
+  const voiceId = body.voiceId;
+  if (voiceId !== undefined && typeof voiceId !== "string") {
+    throw new HttpError(400, "'voiceId' must be a string");
+  }
+
+  const session = await mistral.audio.sessions.create({
+    llm: { model: VOICE_LLM_MODEL },
+    stt: { model: VOICE_STT_MODEL },
+    tts: { model: VOICE_TTS_MODEL, ...(voiceId ? { voiceId } : {}) },
+    turn: { allowInterruptions: true },
+    instructions: VOICE_INSTRUCTIONS,
+    welcomeMessage: VOICE_WELCOME_MESSAGE,
+  });
+
+  sendJson(res, 200, {
+    id: session.id,
+    participantToken: session.participantToken,
+    serverUrl: session.serverUrl,
+    expiresAt: session.expiresAt,
+  });
+}
+
+async function handleVoiceSessionClose(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  sessionId: string,
+): Promise<void> {
+  const mistral = requireClient();
+  await mistral.audio.sessions.close({ sessionId });
+  sendJson(res, 200, { ok: true });
+}
+
+const AUDIO_DATA_URL_RE = /^data:audio\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=\r\n]+)$/;
+
+async function handleVoiceClone(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const mistral = requireClient();
+  const body = (await readJson(req)) as Record<string, unknown>;
+  const { name, audioDataUrl, filename } = body;
+  if (typeof name !== "string" || !name.trim()) {
+    throw new HttpError(400, "'name' is required");
+  }
+  if (name.trim().length > 100) {
+    throw new HttpError(400, "'name' is too long (max 100 characters)");
+  }
+  if (typeof audioDataUrl !== "string") {
+    throw new HttpError(400, "'audioDataUrl' is required (base64 data URL, audio/*)");
+  }
+  const match = AUDIO_DATA_URL_RE.exec(audioDataUrl);
+  if (!match) {
+    throw new HttpError(
+      400,
+      "'audioDataUrl' must be a base64 data URL of an audio file (audio/*)",
+    );
+  }
+
+  const voice = await mistral.audio.voices.create({
+    name: name.trim(),
+    sampleAudio: match[1],
+    sampleFilename:
+      typeof filename === "string" && filename ? filename : "sample.wav",
+    retentionNotice: 30,
+  });
+
+  sendJson(res, 200, { voiceId: voice.id, name: voice.name });
+}
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+};
+
+async function serveStatic(
+  res: http.ServerResponse,
+  pathname: string,
+): Promise<void> {
+  const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const filePath = path.normalize(path.join(PUBLIC_DIR, rel));
+  if (!filePath.startsWith(PUBLIC_DIR)) {
+    sendJson(res, 403, { error: "Forbidden" });
+    return;
+  }
+  try {
+    const data = await readFile(filePath);
+    res.writeHead(200, {
+      "Content-Type": MIME_TYPES[path.extname(filePath)] ?? "application/octet-stream",
+    });
+    res.end(data);
+  } catch {
+    sendJson(res, 404, { error: "Not found" });
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const pathname = url.pathname;
+
+    if (req.method === "GET" && pathname === "/api/health") {
+      sendJson(res, 200, { ok: true, model: CHAT_MODEL });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/chat") {
+      await handleChat(req, res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/voice/session") {
+      await handleVoiceSessionCreate(req, res);
+      return;
+    }
+    const closeMatch = pathname.match(/^\/api\/voice\/session\/([^/]+)\/close$/);
+    if (req.method === "POST" && closeMatch) {
+      await handleVoiceSessionClose(req, res, decodeURIComponent(closeMatch[1]));
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/voice/clone") {
+      await handleVoiceClone(req, res);
+      return;
+    }
+    if (req.method === "GET" || req.method === "HEAD") {
+      await serveStatic(res, pathname);
+      return;
+    }
+    sendJson(res, 405, { error: "Method not allowed" });
+  } catch (err) {
+    if (err instanceof HttpError) {
+      sendJson(res, err.status, { error: err.message });
+      return;
+    }
+    console.error(err);
+    const message = err instanceof Error ? err.message : "Internal server error";
+    sendJson(res, 502, { error: `Upstream error: ${message}` });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`AI Photo Critic running at http://localhost:${PORT}`);
+  if (!client) {
+    console.warn("Warning: MISTRAL_API_KEY is not set; API calls will fail until you add it to .env");
+  }
+});
