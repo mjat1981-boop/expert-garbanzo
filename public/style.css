@@ -200,3 +200,125 @@ header p {
   opacity: 0.6;
   cursor: default;
 }
+
+.previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.preview {
+  max-width: 110px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.gen-img {
+  margin: 0.3rem 0;
+}
+
+.gen-img img {
+  display: block;
+  max-width: 320px;
+  border-radius: 8px;
+}
+
+.dl {
+  display: inline-block;
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  color: #9ecbff;
+}
+
+.msg-actions {
+  margin-top: 0.35rem;
+}
+
+.msg-actions button {
+  background: #2a3345;
+  color: #c6cede;
+  border: 1px solid #3a465e;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.panels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.panels details {
+  background: #1c2230;
+  border: 1px solid #2a3345;
+  border-radius: 10px;
+  padding: 0.5rem 0.8rem;
+}
+
+.panels summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #c6cede;
+}
+
+.saved-prompts {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.saved-prompts li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  font-size: 0.85rem;
+}
+
+.saved-prompts span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9aa3b2;
+}
+
+.copy-btn {
+  background: #2a3345;
+  color: #c6cede;
+  border: 1px solid #3a465e;
+  border-radius: 6px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#model {
+  background: #1c2230;
+  border: 1px solid #2a3345;
+  border-radius: 8px;
+  color: #e8eaf0;
+  padding: 0.55rem 0.4rem;
+  font-size: 0.8rem;
+  max-width: 190px;
+}
+
+#repeat-btn {
+  background: #2a3345;
+  color: #c6cede;
+  border: 1px solid #3a465e;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+#repeat-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

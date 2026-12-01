@@ -11,19 +11,20 @@
       <header>
         <h1>AI Photo Critic</h1>
         <p>
-          Upload an AI-generated photo to get a critique and a better prompt —
+          Upload AI-generated photos to get a critique and a better prompt —
           or start a voice call with the agent.
         </p>
       </header>
 
       <section class="voice-bar">
         <button id="voice-btn" type="button">🎙️ Start voice call</button>
+        <button id="repeat-btn" type="button" title="Replay the agent's last words" disabled>🔁 Replay</button>
         <span id="voice-status" class="status"></span>
       </section>
 
       <section id="messages" class="messages" aria-live="polite"></section>
 
-      <section class="clone-panel">
+      <section class="panels">
         <details>
           <summary>Clone a voice from an audio file</summary>
           <div class="clone-form">
@@ -38,14 +39,18 @@
             <span id="clone-status" class="status"></span>
           </div>
         </details>
+        <details>
+          <summary>Saved prompts (<span id="saved-count">0</span>)</summary>
+          <ul id="saved-prompts" class="saved-prompts"></ul>
+        </details>
       </section>
 
       <form id="composer" class="composer">
-        <img id="preview" class="preview" alt="Selected photo preview" hidden />
+        <div id="previews" class="previews"></div>
         <div class="composer-row">
-          <label class="attach" title="Attach a photo">
+          <label class="attach" title="Attach photo(s)">
             📷
-            <input id="photo" type="file" accept="image/*" hidden />
+            <input id="photo" type="file" accept="image/*" multiple hidden />
           </label>
           <input
             id="prompt"
@@ -53,6 +58,7 @@
             placeholder="Ask about your photo, or just attach one…"
             autocomplete="off"
           />
+          <select id="model" title="Chat model"></select>
           <button id="send" type="submit">Send</button>
         </div>
       </form>

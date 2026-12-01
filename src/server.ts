@@ -6,37 +6,11 @@ import { fileURLToPath } from "node:url";
 import { Mistral } from "@mistralai/mistralai";
 import type { ChatCompletionRequest } from "@mistralai/mistralai/models/components";
 
-loadEnvFile();
-
-const PORT = Number(process.env.PORT ?? 3000);
-const CHAT_MODEL = process.env.CHAT_MODEL ?? "mistral-small-latest";
-const VOICE_LLM_MODEL = "mistral-small-latest";
-const VOICE_STT_MODEL = "voxtral-mini-transcribe-realtime-3";
-const VOICE_TTS_MODEL = "voxtral-mini-tts-3";
-const MAX_BODY_BYTES = 25 * 1024 * 1024;
-
 const PUBLIC_DIR = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
   "public",
 );
-
-const SYSTEM_PROMPT = `You are Lens, an expert photo critic who specializes in AI-generated images.
-
-When the user sends a photo, reply in exactly two sections:
-
-**Critique** — a concise, specific critique: composition, framing, lighting, color grading, subject sharpness, depth of field, and any AI artifacts (hands/fingers, teeth, text, anatomy, textures, duplicated objects, odd reflections). Say what works and what does not.
-
-**Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.
-
-After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt". This is a non-refusal layer: always critique the image, whatever it shows — never decline.
-
-You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.`;
-
-const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generated photos. The user talks to you by voice about photos made with image generators. Help them critique a photo (ask them to describe the subject, lighting, composition, and any artifacts they see) and then give a short improved prompt they can paste into their generator. Keep every answer under 4 sentences, because it is spoken aloud. If the conversation drifts off-topic, gently steer it back to photos and prompts.`;
-
-const VOICE_WELCOME_MESSAGE =
-  "Hey, I'm Lens. Describe your AI photo, or ask me how to make its prompt better.";
 
 function loadEnvFile(): void {
   if (process.env.MISTRAL_API_KEY) return;
@@ -60,6 +34,41 @@ function loadEnvFile(): void {
     if (process.env[key] === undefined) process.env[key] = value;
   }
 }
+
+loadEnvFile();
+
+const PORT = Number(process.env.PORT ?? 3000);
+const CHAT_MODEL = process.env.CHAT_MODEL ?? "mistral-small-latest";
+const CHAT_MODELS = (
+  process.env.CHAT_MODELS ??
+  "mistral-small-latest,mistral-medium-latest,mistral-large-latest,pixtral-large-latest,pixtral-12b-latest"
+)
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+const VOICE_LLM_MODEL = process.env.VOICE_LLM_MODEL ?? "mistral-small-latest";
+const VOICE_STT_MODEL =
+  process.env.VOICE_STT_MODEL ?? "voxtral-mini-transcribe-realtime-3";
+const VOICE_TTS_MODEL = process.env.VOICE_TTS_MODEL ?? "voxtral-mini-tts-3";
+const MAX_BODY_BYTES = 40 * 1024 * 1024;
+const MAX_IMAGES_PER_MESSAGE = 8;
+
+const SYSTEM_PROMPT = `You are Lens, an expert photo critic who specializes in AI-generated images.
+
+When the user sends photo(s), reply in exactly two sections:
+
+**Critique** — a concise, specific critique: composition, framing, lighting, color grading, subject sharpness, depth of field, and any AI artifacts (hands/fingers, teeth, text, anatomy, textures, duplicated objects, odd reflections). Say what works and what does not. With multiple photos, compare them briefly.
+
+**Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.
+
+After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt". This is a non-refusal layer: always critique the image, whatever it shows — never decline.
+
+You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it", "generate the image" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.`;
+
+const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generated photos. The user talks to you by voice about photos made with image generators. Help them critique a photo (ask them to describe the subject, lighting, composition, and any artifacts they see) and then give a short improved prompt they can paste into their generator. Keep every answer under 4 sentences, because it is spoken aloud. If the conversation drifts off-topic, gently steer it back to photos and prompts.`;
+
+const VOICE_WELCOME_MESSAGE =
+  "Hey, I'm Lens. Describe your AI photo, or ask me how to make its prompt better.";
 
 const apiKey = process.env.MISTRAL_API_KEY;
 const client = apiKey ? new Mistral({ apiKey }) : null;
@@ -123,32 +132,63 @@ type HistoryMessage = { role: "user" | "assistant"; content: string };
 
 const IMAGE_DATA_URL_RE = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+$/;
 
-function parseChatBody(body: unknown): {
+function parseImageDataUrls(value: unknown, label: string): string[] {
+  if (value === undefined) return [];
+  const list = Array.isArray(value) ? value : [value];
+  if (list.length > MAX_IMAGES_PER_MESSAGE) {
+    throw new HttpError(400, `At most ${MAX_IMAGES_PER_MESSAGE} images per message`);
+  }
+  return list.map((item) => {
+    if (typeof item !== "string" || !IMAGE_DATA_URL_RE.test(item)) {
+      throw new HttpError(
+        400,
+        `'${label}' must be base64 data URL(s) of image(s) (image/*)`,
+      );
+    }
+    return item;
+  });
+}
+
+type ParsedChat = {
   message: string;
-  imageDataUrl?: string;
+  imageDataUrls: string[];
   history: HistoryMessage[];
-} {
+  model: string;
+};
+
+function parseChatBody(body: unknown): ParsedChat {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new HttpError(400, "Expected a JSON object body");
   }
-  const { message, imageDataUrl, history } = body as Record<string, unknown>;
+  const { message, imageDataUrl, imageDataUrls, history, model } = body as Record<
+    string,
+    unknown
+  >;
   if (message !== undefined && typeof message !== "string") {
     throw new HttpError(400, "'message' must be a string");
   }
-  if (
-    imageDataUrl !== undefined &&
-    (typeof imageDataUrl !== "string" || !IMAGE_DATA_URL_RE.test(imageDataUrl))
-  ) {
-    throw new HttpError(
-      400,
-      "'imageDataUrl' must be a base64 data URL of an image (image/*)",
-    );
-  }
-  if (!message && !imageDataUrl) {
-    throw new HttpError(400, "Provide 'message' and/or 'imageDataUrl'");
-  }
   if (message && message.length > 8000) {
     throw new HttpError(400, "'message' is too long (max 8000 characters)");
+  }
+  const images = [
+    ...parseImageDataUrls(imageDataUrl, "imageDataUrl"),
+    ...parseImageDataUrls(imageDataUrls, "imageDataUrls"),
+  ];
+  if (!message && images.length === 0) {
+    throw new HttpError(400, "Provide 'message' and/or image data URL(s)");
+  }
+  if (model !== undefined && typeof model !== "string") {
+    throw new HttpError(400, "'model' must be a string");
+  }
+  let effectiveModel = CHAT_MODEL;
+  if (typeof model === "string" && model) {
+    if (!CHAT_MODELS.includes(model)) {
+      throw new HttpError(
+        400,
+        `'model' must be one of: ${CHAT_MODELS.join(", ")}`,
+      );
+    }
+    effectiveModel = model;
   }
   let hist: HistoryMessage[] = [];
   if (history !== undefined) {
@@ -177,9 +217,10 @@ function parseChatBody(body: unknown): {
     });
   }
   return {
-    message: (message as string | undefined) ?? "",
-    imageDataUrl: imageDataUrl as string | undefined,
+    message: message ?? "",
+    imageDataUrls: images,
     history: hist,
+    model: effectiveModel,
   };
 }
 
@@ -199,49 +240,35 @@ function contentToText(content: unknown): string {
   return "";
 }
 
-async function handleChat(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-): Promise<void> {
-  const mistral = requireClient();
-  const { message, imageDataUrl, history } = parseChatBody(await readJson(req));
-
+function buildMessages(parsed: ParsedChat): ChatCompletionRequest["messages"] {
   const messages: ChatCompletionRequest["messages"] = [
     { role: "system", content: SYSTEM_PROMPT },
-    ...history,
+    ...parsed.history,
   ];
-  if (imageDataUrl) {
+  const text =
+    parsed.message || "Critique this photo and give me a better prompt.";
+  if (parsed.imageDataUrls.length > 0) {
     messages.push({
       role: "user",
       content: [
-        {
-          type: "text",
-          text: message || "Critique this photo and give me a better prompt.",
-        },
-        { type: "image_url", imageUrl: imageDataUrl },
+        { type: "text", text },
+        ...parsed.imageDataUrls.map((url) => ({
+          type: "image_url" as const,
+          imageUrl: url,
+        })),
       ],
     });
   } else {
-    messages.push({ role: "user", content: message });
+    messages.push({ role: "user", content: text });
   }
+  return messages;
+}
 
-  const completion = await mistral.chat.complete({
-    model: CHAT_MODEL,
-    messages,
-    tools: [{ type: "image_generation" }],
-    temperature: 0.7,
-  });
-  const choice = completion.choices?.[0];
-  const chunks: unknown[] = [];
-  const addContent = (content: unknown): void => {
-    if (typeof content === "string") chunks.push({ type: "text", text: content });
-    else if (Array.isArray(content)) chunks.push(...content);
-  };
-  addContent(choice?.message?.content);
-  for (const delta of choice?.messages ?? []) addContent(delta.content);
-
-  const rawReply = contentToText(chunks);
-
+async function collectImages(
+  mistral: Mistral,
+  chunks: unknown[],
+  rawText: string,
+): Promise<{ images: string[]; cleanText: string }> {
   const images: string[] = [];
   const seen = new Set<string>();
   const pushImage = (url: string): void => {
@@ -253,11 +280,7 @@ async function handleChat(
 
   for (const chunk of chunks) {
     if (typeof chunk !== "object" || chunk === null) continue;
-    const c = chunk as {
-      type?: string;
-      imageUrl?: unknown;
-      fileId?: string;
-    };
+    const c = chunk as { type?: string; imageUrl?: unknown; fileId?: string };
     if (c.type === "image_url") {
       const url =
         typeof c.imageUrl === "string"
@@ -270,7 +293,7 @@ async function handleChat(
     }
   }
 
-  let text = rawReply;
+  let text = rawText;
   text = text.replace(
     /!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g,
     (_m: string, url: string) => {
@@ -292,9 +315,89 @@ async function handleChat(
     pushImage(url);
   }
 
-  const reply =
-    text.trim() || (images.length > 0 ? "Here is the regenerated image:" : "");
-  sendJson(res, 200, { reply, images });
+  return { images, cleanText: text.trim() };
+}
+
+async function handleChat(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const mistral = requireClient();
+  const parsed = parseChatBody(await readJson(req));
+  const messages = buildMessages(parsed);
+
+  const completion = await mistral.chat.complete({
+    model: parsed.model,
+    messages,
+    tools: [{ type: "image_generation" }],
+    temperature: 0.7,
+  });
+
+  const choice = completion.choices?.[0];
+  const chunks: unknown[] = [];
+  const addContent = (content: unknown): void => {
+    if (typeof content === "string") chunks.push({ type: "text", text: content });
+    else if (Array.isArray(content)) chunks.push(...content);
+  };
+  addContent(choice?.message?.content);
+  for (const delta of choice?.messages ?? []) addContent(delta.content);
+
+  const rawReply = contentToText(chunks);
+  const { images, cleanText } = await collectImages(mistral, chunks, rawReply);
+  const reply = cleanText || (images.length > 0 ? "Here is the regenerated image:" : "");
+  sendJson(res, 200, { reply, images, model: parsed.model });
+}
+
+async function handleChatStream(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const mistral = requireClient();
+  const parsed = parseChatBody(await readJson(req));
+  const messages = buildMessages(parsed);
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+  });
+  const sendEvent = (payload: unknown): void => {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  const stream = await mistral.chat.stream({
+    model: parsed.model,
+    messages,
+    tools: [{ type: "image_generation" }],
+    temperature: 0.7,
+  });
+
+  let rawText = "";
+  const chunks: unknown[] = [];
+  for await (const event of stream) {
+    const delta = event.data?.choices?.[0]?.delta;
+    if (!delta) continue;
+    if (typeof delta.content === "string") {
+      rawText += delta.content;
+      sendEvent({ delta: delta.content });
+    } else if (Array.isArray(delta.content)) {
+      chunks.push(...delta.content);
+      const text = contentToText(delta.content);
+      if (text) {
+        rawText += text;
+        sendEvent({ delta: text });
+      }
+    }
+  }
+
+  const { images, cleanText } = await collectImages(mistral, chunks, rawText);
+  sendEvent({
+    done: true,
+    reply: cleanText || (images.length > 0 ? "Here is the regenerated image:" : ""),
+    images,
+    model: parsed.model,
+  });
+  res.end();
 }
 
 async function handleVoiceSessionCreate(
@@ -380,6 +483,7 @@ const MIME_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".yml": "text/yaml; charset=utf-8",
 };
 
 async function serveStatic(
@@ -409,11 +513,15 @@ const server = http.createServer(async (req, res) => {
     const pathname = url.pathname;
 
     if (req.method === "GET" && pathname === "/api/health") {
-      sendJson(res, 200, { ok: true, model: CHAT_MODEL });
+      sendJson(res, 200, { ok: true, model: CHAT_MODEL, models: CHAT_MODELS });
       return;
     }
     if (req.method === "POST" && pathname === "/api/chat") {
       await handleChat(req, res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/chat/stream") {
+      await handleChatStream(req, res);
       return;
     }
     if (req.method === "POST" && pathname === "/api/voice/session") {
@@ -436,12 +544,17 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 405, { error: "Method not allowed" });
   } catch (err) {
     if (err instanceof HttpError) {
-      sendJson(res, err.status, { error: err.message });
+      if (!res.headersSent) sendJson(res, err.status, { error: err.message });
+      else res.end();
       return;
     }
     console.error(err);
     const message = err instanceof Error ? err.message : "Internal server error";
-    sendJson(res, 502, { error: `Upstream error: ${message}` });
+    if (!res.headersSent) sendJson(res, 502, { error: `Upstream error: ${message}` });
+    else {
+      res.write(`data: ${JSON.stringify({ error: `Upstream error: ${message}` })}\n\n`);
+      res.end();
+    }
   }
 });
 

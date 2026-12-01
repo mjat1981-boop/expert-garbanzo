@@ -8,22 +8,24 @@ using a voice you cloned from your own audio file.
 
 ## Features
 
-- **Photo critique chat** — upload a photo (PNG/JPEG/WebP/GIF) and get a
-  critique plus a ready-to-paste improved prompt. Follow-up questions work too.
-  The critique layer never refuses: it always critiques the image you send.
-- **Pictures back** — ask the agent to edit/regenerate the photo ("apply your
-  suggestions", "show me the better version") and it calls Mistral's built-in
-  `image_generation` tool (FLUX); the generated image is sent back and rendered
-  in the chat.
+- **Photo critique chat** — upload one or more photos (any `image/*`) and get
+  a critique plus a ready-to-paste improved prompt. The critique layer never
+  refuses: it always critiques the image you send. Replies stream in live
+  (SSE via `client.chat.stream`).
+- **Pictures back** — ask the agent to edit/regenerate the photo ("show me the
+  improved version") and it calls Mistral's built-in `image_generation` tool;
+  generated images render inline with a download button.
+- **Model picker** — choose the chat model in the UI (server-side whitelist).
+- **Saved prompts** — one click on an assistant reply stores its "Better
+  prompt" section in `localStorage`, with copy buttons.
+- **History** — chat history persists across reloads (`localStorage`).
 - **Voice agent call** — a realtime voice session (mic + speaker in the
-  browser) powered by `client.audio.sessions` over LiveKit. Transcripts show up
-  in the chat. Uses `mistral-small-latest` (LLM), `voxtral-mini-transcribe-realtime-3`
-  (STT) and `voxtral-mini-tts-3` (TTS).
+  browser) powered by `client.audio.sessions` over LiveKit, with live
+  transcripts, a replay button for the agent's last words, and STT/TTS model
+  selection via env vars.
 - **Voice cloning** — upload any audio file; the server calls
   `client.audio.voices.create` with the base64 sample and the resulting
   `voiceId` is used as the TTS voice for subsequent calls.
-
-Chat model: `mistral-small-latest`.
 
 ## Setup
 
@@ -56,11 +58,11 @@ If you edit `public/voice.js`, re-run `npm run bundle`.
 ## How it works
 
 - `src/server.ts` — dependency-free Node HTTP server (TypeScript). Serves the
-  static UI and three JSON endpoints:
-  - `POST /api/chat` — `{ message, imageDataUrl?, history? }` →
-    `{ reply, images? }`. The photo travels as a base64 data URL, so no
-    multipart parsing is needed. `images` contains generated pictures (signed
-    URLs) when the model used the `image_generation` tool.
+  static UI and these endpoints:
+  - `POST /api/chat` — `{ message, imageDataUrl?/imageDataUrls?, history?, model? }`
+    → `{ reply, images?, model }`.
+  - `POST /api/chat/stream` — same body, SSE stream of `{ delta }` events and a
+    final `{ done, reply, images, model }` event.
   - `POST /api/voice/session` — `{ voiceId? }` → creates a voice-agent session
     via the SDK and returns only `{ id, participantToken, serverUrl, expiresAt }`.
     The API key never reaches the browser.
@@ -70,10 +72,16 @@ If you edit `public/voice.js`, re-run `npm run bundle`.
 - `public/` — vanilla HTML/CSS/JS chat UI. `public/voice.js` uses the SDK's
   browser voice-agent module (`@mistralai/mistralai/extra/voice-agents/browser`
   + `livekit-client`) and is bundled to `public/voice.bundle.js` with esbuild.
+- `.github/workflows/ci.yml` — runs `npm ci && npm run build` on PRs to `main`.
 
 ## Environment variables
 
-| Variable           | Required | Description                          |
-| ------------------ | -------- | ------------------------------------ |
-| `MISTRAL_API_KEY`  | yes      | Your Mistral API key (server-side only, via `.env`) |
-| `PORT`             | no       | Server port (default `3000`)         |
+| Variable           | Required | Description                                                        |
+| ------------------ | -------- | ------------------------------------------------------------------ |
+| `MISTRAL_API_KEY`  | yes      | Your Mistral API key (server-side only, via `.env`)                 |
+| `PORT`             | no       | Server port (default `3000`)                                        |
+| `CHAT_MODEL`       | no       | Default chat model (default `mistral-small-latest`)                 |
+| `CHAT_MODELS`      | no       | Comma-separated whitelist for the UI model picker                    |
+| `VOICE_LLM_MODEL`  | no       | Voice agent LLM (default `mistral-small-latest`)                    |
+| `VOICE_STT_MODEL`  | no       | Voice STT model (default `voxtral-mini-transcribe-realtime-3`)      |
+| `VOICE_TTS_MODEL`  | no       | Voice TTS model (default `voxtral-mini-tts-3`)                      |

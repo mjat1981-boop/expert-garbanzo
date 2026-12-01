@@ -1,23 +1,129 @@
-import { startVoiceCall, stopVoiceCall } from "./voice.bundle.js";
+import { startVoiceCall, stopVoiceCall, getLastAgentAudio } from "./voice.bundle.js";
 
 const messagesEl = document.getElementById("messages");
 const form = document.getElementById("composer");
 const input = document.getElementById("prompt");
 const fileInput = document.getElementById("photo");
-const preview = document.getElementById("preview");
+const previewsEl = document.getElementById("previews");
+const modelSelect = document.getElementById("model");
 const sendBtn = document.getElementById("send");
 const voiceBtn = document.getElementById("voice-btn");
+const repeatBtn = document.getElementById("repeat-btn");
 const voiceStatus = document.getElementById("voice-status");
 const cloneName = document.getElementById("clone-name");
 const cloneFile = document.getElementById("clone-file");
 const cloneBtn = document.getElementById("clone-btn");
 const cloneStatus = document.getElementById("clone-status");
+const savedList = document.getElementById("saved-prompts");
+const savedCount = document.getElementById("saved-count");
 
-const history = [];
-let pendingImage = null;
+const HISTORY_KEY = "lens.history";
+const PROMPTS_KEY = "lens.savedPrompts";
+const MODEL_KEY = "lens.model";
+
+const DEFAULT_MODELS = [
+  "mistral-small-latest",
+  "mistral-medium-latest",
+  "mistral-large-latest",
+  "pixtral-large-latest",
+  "pixtral-12b-latest",
+];
+
+let history = loadHistory();
+let pendingImages = [];
 let clonedVoiceId = null;
 let inCall = false;
 const transcriptSpans = new Map();
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (m) =>
+            m &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string",
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory() {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-100)));
+  } catch {}
+}
+
+function getSavedPrompts() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PROMPTS_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePrompt(text) {
+  const prompts = getSavedPrompts();
+  const entry = {
+    at: new Date().toISOString(),
+    title: text.split("\n")[0].slice(0, 60) || "Prompt",
+    text,
+  };
+  prompts.unshift(entry);
+  localStorage.setItem(PROMPTS_KEY, JSON.stringify(prompts.slice(0, 50)));
+  renderSavedPrompts();
+}
+
+function renderSavedPrompts() {
+  const prompts = getSavedPrompts();
+  savedCount.textContent = String(prompts.length);
+  savedList.textContent = "";
+  for (const p of prompts) {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "copy-btn";
+    btn.textContent = "Copy";
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(p.text);
+        btn.textContent = "Copied ✓";
+        setTimeout(() => (btn.textContent = "Copy"), 1200);
+      } catch {}
+    });
+    const span = document.createElement("span");
+    span.textContent = p.title;
+    span.title = p.text;
+    li.appendChild(btn);
+    li.appendChild(span);
+    savedList.appendChild(li);
+  }
+}
+
+async function initModelSelect() {
+  let models = DEFAULT_MODELS;
+  try {
+    const res = await fetch("/api/health");
+    const data = await res.json();
+    if (Array.isArray(data.models) && data.models.length > 0) models = data.models;
+  } catch {}
+  modelSelect.textContent = "";
+  for (const m of models) {
+    const opt = document.createElement("option");
+    opt.value = m;
+    opt.textContent = m;
+    modelSelect.appendChild(opt);
+  }
+  modelSelect.value = localStorage.getItem(MODEL_KEY) || models[0];
+  modelSelect.addEventListener("change", () =>
+    localStorage.setItem(MODEL_KEY, modelSelect.value),
+  );
+}
 
 function addBubble(role, text, imageDataUrl, images = []) {
   const bubble = document.createElement("div");
@@ -29,17 +135,46 @@ function addBubble(role, text, imageDataUrl, images = []) {
     bubble.appendChild(img);
   }
   for (const src of images) {
+    const wrap = document.createElement("div");
+    wrap.className = "gen-img";
     const img = document.createElement("img");
     img.src = src;
     img.alt = "Generated image";
-    bubble.appendChild(img);
+    const dl = document.createElement("a");
+    dl.href = src;
+    dl.download = "generated.png";
+    dl.textContent = "Download ⬇";
+    dl.className = "dl";
+    wrap.appendChild(img);
+    wrap.appendChild(dl);
+    bubble.appendChild(wrap);
   }
   const span = document.createElement("span");
   span.textContent = text;
   bubble.appendChild(span);
+  if (role === "assistant") {
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.textContent = "💾 Save prompt";
+    saveBtn.addEventListener("click", () => {
+      const m = /\*\*Better prompt\*\*\s*([\s\S]+)/i.exec(span.textContent);
+      savePrompt((m ? m[1] : span.textContent).trim());
+      saveBtn.textContent = "Saved ✓";
+      setTimeout(() => (saveBtn.textContent = "💾 Save prompt"), 1200);
+    });
+    actions.appendChild(saveBtn);
+    bubble.appendChild(actions);
+  }
   messagesEl.appendChild(bubble);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return span;
+}
+
+function renderHistory() {
+  messagesEl.textContent = "";
+  for (const m of history) addBubble(m.role, m.content);
 }
 
 function setBusy(busy) {
@@ -47,53 +182,121 @@ function setBusy(busy) {
   input.disabled = busy;
 }
 
-fileInput.addEventListener("change", () => {
-  const file = fileInput.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    pendingImage = reader.result;
-    preview.src = pendingImage;
-    preview.hidden = false;
-  };
-  reader.readAsDataURL(file);
-});
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
 
-preview.addEventListener("click", () => {
-  pendingImage = null;
-  preview.hidden = true;
+async function refreshPreviews() {
+  previewsEl.textContent = "";
+  for (const img of pendingImages) {
+    const el = document.createElement("img");
+    el.src = img;
+    el.className = "preview";
+    el.title = "Click to remove";
+    el.addEventListener("click", () => {
+      pendingImages = pendingImages.filter((p) => p !== img);
+      refreshPreviews();
+    });
+    previewsEl.appendChild(el);
+  }
+}
+
+fileInput.addEventListener("change", async () => {
+  const files = Array.from(fileInput.files || []);
+  for (const f of files) {
+    pendingImages.push(await readFileAsDataUrl(f));
+  }
   fileInput.value = "";
+  refreshPreviews();
 });
 
 async function send() {
   const text = input.value.trim();
-  if (!text && !pendingImage) return;
-  const image = pendingImage;
-  addBubble("user", text || "(photo)", image);
+  if (!text && pendingImages.length === 0) return;
+  const images = pendingImages;
+  addBubble("user", text || `(${images.length} photo${images.length > 1 ? "s" : ""})`, images[0], images.slice(1));
   history.push({
     role: "user",
     content: text || "Critique this photo and give me a better prompt.",
   });
   input.value = "";
-  pendingImage = null;
-  preview.hidden = true;
-  fileInput.value = "";
+  pendingImages = [];
+  refreshPreviews();
+  saveHistory();
   setBusy(true);
+
+  const span = addBubble("assistant", "…");
+  let fullReply = "";
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: text,
-        imageDataUrl: image ?? undefined,
-        history,
+        imageDataUrls: images.length > 0 ? images : undefined,
+        history: history.slice(0, -1),
+        model: modelSelect.value,
       }),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-    addBubble("assistant", data.reply, null, data.images ?? []);
-    history.push({ role: "assistant", content: data.reply });
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf("\n\n")) !== -1) {
+        const rawEvent = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        const line = rawEvent.split("\n").find((l) => l.startsWith("data: "));
+        if (!line) continue;
+        let evt;
+        try {
+          evt = JSON.parse(line.slice(6));
+        } catch {
+          continue;
+        }
+        if (evt.delta) {
+          fullReply += evt.delta;
+          span.textContent = fullReply;
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        } else if (evt.error) {
+          throw new Error(evt.error);
+        } else if (evt.done) {
+          fullReply = evt.reply || fullReply;
+          span.textContent = fullReply || "…";
+          for (const src of evt.images ?? []) {
+            const wrap = document.createElement("div");
+            wrap.className = "gen-img";
+            const img = document.createElement("img");
+            img.src = src;
+            img.alt = "Generated image";
+            const dl = document.createElement("a");
+            dl.href = src;
+            dl.download = "generated.png";
+            dl.textContent = "Download ⬇";
+            dl.className = "dl";
+            wrap.appendChild(img);
+            wrap.appendChild(dl);
+            span.parentElement.insertBefore(wrap, span);
+          }
+        }
+      }
+    }
+    history.push({ role: "assistant", content: fullReply });
+    saveHistory();
   } catch (err) {
+    span.textContent = "";
     addBubble("error", err.message);
   } finally {
     setBusy(false);
@@ -105,15 +308,6 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   send();
 });
-
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
 
 cloneBtn.addEventListener("click", async () => {
   const file = cloneFile.files[0];
@@ -160,6 +354,7 @@ voiceBtn.addEventListener("click", async () => {
       onConnected: () => {
         inCall = true;
         voiceBtn.textContent = "📴 End call";
+        repeatBtn.disabled = false;
         voiceStatus.textContent = "Live — talk to the agent";
       },
       onState: (state) => {
@@ -176,6 +371,7 @@ voiceBtn.addEventListener("click", async () => {
       onDisconnected: () => {
         inCall = false;
         voiceBtn.textContent = "🎙️ Start voice call";
+        repeatBtn.disabled = true;
         voiceStatus.textContent = "Call ended";
         transcriptSpans.clear();
       },
@@ -189,3 +385,18 @@ voiceBtn.addEventListener("click", async () => {
     voiceBtn.disabled = false;
   }
 });
+
+repeatBtn.addEventListener("click", () => {
+  const blob = getLastAgentAudio();
+  if (!blob) {
+    voiceStatus.textContent = "Nothing to replay yet — let the agent speak first.";
+    return;
+  }
+  const audio = new Audio(URL.createObjectURL(blob));
+  audio.play().catch(() => {});
+  voiceStatus.textContent = "Replaying last words…";
+});
+
+initModelSelect();
+renderSavedPrompts();
+renderHistory();
