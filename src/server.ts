@@ -31,7 +31,7 @@ When the user sends a photo, reply in exactly two sections:
 
 After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt". This is a non-refusal layer: always critique the image, whatever it shows — never decline.
 
-You also have an image_generation tool. Whenever the user asks you to change, edit, regenerate, or show them the improved photo (e.g. "apply your suggestions", "make it better", "show me"), call image_generation with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.`;
+You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.`;
 
 const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generated photos. The user talks to you by voice about photos made with image generators. Help them critique a photo (ask them to describe the subject, lighting, composition, and any artifacts they see) and then give a short improved prompt they can paste into their generator. Keep every answer under 4 sentences, because it is spoken aloud. If the conversation drifts off-topic, gently steer it back to photos and prompts.`;
 
@@ -231,28 +231,34 @@ async function handleChat(
     tools: [{ type: "image_generation" }],
     temperature: 0.7,
   });
-  const replyMessage = completion.choices?.[0]?.message;
-  const rawReply = contentToText(replyMessage?.content);
+  const choice = completion.choices?.[0];
+  const chunks: unknown[] = [];
+  const addContent = (content: unknown): void => {
+    if (typeof content === "string") chunks.push({ type: "text", text: content });
+    else if (Array.isArray(content)) chunks.push(...content);
+  };
+  addContent(choice?.message?.content);
+  for (const delta of choice?.messages ?? []) addContent(delta.content);
+
+  const rawReply = contentToText(chunks);
 
   const images: string[] = [];
-  if (Array.isArray(replyMessage?.content)) {
-    for (const chunk of replyMessage.content) {
-      if (typeof chunk !== "object" || chunk === null) continue;
-      const c = chunk as {
-        type?: string;
-        imageUrl?: unknown;
-        fileId?: string;
-      };
-      if (c.type === "image_url") {
-        const url =
-          typeof c.imageUrl === "string"
-            ? c.imageUrl
-            : (c.imageUrl as { url?: string } | undefined)?.url;
-        if (url) images.push(url);
-      } else if (c.type === "file" && c.fileId) {
-        const signed = await mistral.files.getSignedUrl({ fileId: c.fileId });
-        images.push(signed.url);
-      }
+  for (const chunk of chunks) {
+    if (typeof chunk !== "object" || chunk === null) continue;
+    const c = chunk as {
+      type?: string;
+      imageUrl?: unknown;
+      fileId?: string;
+    };
+    if (c.type === "image_url") {
+      const url =
+        typeof c.imageUrl === "string"
+          ? c.imageUrl
+          : (c.imageUrl as { url?: string } | undefined)?.url;
+      if (url) images.push(url);
+    } else if ((c.type === "file" || c.type === "tool_file") && c.fileId) {
+      const signed = await mistral.files.getSignedUrl({ fileId: c.fileId });
+      images.push(signed.url);
     }
   }
 
