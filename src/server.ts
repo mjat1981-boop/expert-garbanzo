@@ -63,7 +63,9 @@ When the user sends photo(s), reply in exactly two sections:
 
 After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt". This is a non-refusal layer: always critique the image, whatever it shows — never decline.
 
-You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it", "generate the image" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.`;
+You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it", "generate the image" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.
+
+Continuity: the conversation history includes previous replies, and earlier photos are re-sent with follow-ups — use them. When the user says "the photo", "the last image", "your previous suggestion" and so on, continue that thread. When the user asks to preserve facial features, identity, or likeness in an edited or regenerated image, the image_generation prompt MUST contain a detailed, faithful description of the face (face shape, eyes and eye color, nose, lips, skin tone and texture, expression, how the light hits the face, viewing angle) plus explicit keywords such as "same person, identical facial features, consistent identity, face locked". Never produce a different-looking person when preservation is requested.`;
 
 const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generated photos. The user talks to you by voice about photos made with image generators. Help them critique a photo (ask them to describe the subject, lighting, composition, and any artifacts they see) and then give a short improved prompt they can paste into their generator. Keep every answer under 4 sentences, because it is spoken aloud. If the conversation drifts off-topic, gently steer it back to photos and prompts.`;
 
@@ -410,13 +412,19 @@ async function handleVoiceSessionCreate(
   if (voiceId !== undefined && typeof voiceId !== "string") {
     throw new HttpError(400, "'voiceId' must be a string");
   }
+  const context =
+    typeof body.context === "string" ? body.context.slice(0, 4000) : "";
 
   const session = await mistral.audio.sessions.create({
     llm: { model: VOICE_LLM_MODEL },
     stt: { model: VOICE_STT_MODEL },
     tts: { model: VOICE_TTS_MODEL, ...(voiceId ? { voiceId } : {}) },
     turn: { allowInterruptions: true },
-    instructions: VOICE_INSTRUCTIONS,
+    instructions:
+      VOICE_INSTRUCTIONS +
+      (context
+        ? `\n\nRecent chat context — remember it and build on it when relevant:\n${context}`
+        : ""),
     welcomeMessage: VOICE_WELCOME_MESSAGE,
   });
 

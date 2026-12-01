@@ -35,7 +35,7 @@ function stopCapture() {
   lastChunks = [];
 }
 
-export async function startVoiceCall({ voiceId, ...handlers }) {
+export async function startVoiceCall({ voiceId, context, ...handlers }) {
   session = await initSession({
     createSession: async (tools) => {
       const res = await fetch("/api/voice/session", {
@@ -44,6 +44,7 @@ export async function startVoiceCall({ voiceId, ...handlers }) {
         body: JSON.stringify({
           tools: tools ?? null,
           ...(voiceId ? { voiceId } : {}),
+          ...(context ? { context } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));

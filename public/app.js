@@ -31,6 +31,7 @@ const DEFAULT_MODELS = [
 
 let history = loadHistory();
 let pendingImages = [];
+let lastImage = null;
 let clonedVoiceId = null;
 let inCall = false;
 const transcriptSpans = new Map();
@@ -219,6 +220,9 @@ async function send() {
   const text = input.value.trim();
   if (!text && pendingImages.length === 0) return;
   const images = pendingImages;
+  if (images.length > 0) lastImage = images[0];
+  const imageDataUrls =
+    images.length > 0 ? images : lastImage ? [lastImage] : undefined;
   addBubble("user", text || `(${images.length} photo${images.length > 1 ? "s" : ""})`, images[0], images.slice(1));
   history.push({
     role: "user",
@@ -238,7 +242,7 @@ async function send() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: text,
-        imageDataUrls: images.length > 0 ? images : undefined,
+        imageDataUrls,
         history: history.slice(0, -1),
         model: modelSelect.value,
       }),
@@ -351,6 +355,11 @@ voiceBtn.addEventListener("click", async () => {
   try {
     await startVoiceCall({
       voiceId: clonedVoiceId ?? undefined,
+      context: history
+        .slice(-6)
+        .map((m) => `${m.role}: ${m.content}`)
+        .join("\n")
+        .slice(0, 4000),
       onConnected: () => {
         inCall = true;
         voiceBtn.textContent = "📴 End call";
