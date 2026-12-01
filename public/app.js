@@ -21,32 +21,124 @@ const emotionEl = document.getElementById("emotion");
 const voiceAudioEl = document.getElementById("voice-audio");
 const personaEl = document.getElementById("persona");
 const personaCustomEl = document.getElementById("persona-custom");
+const personaSaveBtn = document.getElementById("persona-save");
+const personaDelBtn = document.getElementById("persona-del");
 const PERSONA_KEY = "lens.persona";
 const PERSONA_CUSTOM_KEY = "lens.personaCustom";
+const PERSONAS_KEY = "lens.personas";
 
-function personaValue() {
-  if (personaEl.value === "__custom__") return personaCustomEl.value.trim();
-  return personaEl.value;
-}
+const PERSONA_PRESETS = [
+  ["", "Lens (default)"],
+  ["a seasoned photojournalist who values storytelling, decisive moments and honest light", "📰 Photojournalist"],
+  ["an art director from a fashion studio who cares about styling, color harmony and mood", "🎨 Art director"],
+  ["a studio photographer obsessed with lighting setups, sharpness and technical perfection", "💡 Studio photographer"],
+  ["a brutally honest critic who says exactly what is weak and why, no sugarcoating", "🪓 Brutally honest critic"],
+  ["a poet who speaks in images and metaphors, focusing on mood and emotion", "🖋 Poet"],
+];
 
-function initPersona() {
-  const savedCustom = localStorage.getItem(PERSONA_CUSTOM_KEY);
-  if (savedCustom) {
-    personaCustomEl.value = savedCustom;
-    personaEl.value = "__custom__";
-    personaCustomEl.hidden = false;
-  } else {
-    personaEl.value = localStorage.getItem(PERSONA_KEY) || "";
+function getPersonaLib() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PERSONAS_KEY) || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
   }
 }
 
+function syncPersonaUI() {
+  const v = personaEl.value;
+  const isCustom = v === "__custom__";
+  personaCustomEl.hidden = !isCustom;
+  personaSaveBtn.hidden = !isCustom;
+  personaDelBtn.hidden = !v.startsWith("saved:");
+  if (isCustom) {
+    personaCustomEl.value = localStorage.getItem(PERSONA_CUSTOM_KEY) || "";
+  }
+}
+
+function rebuildPersonaOptions() {
+  const wanted = localStorage.getItem(PERSONA_KEY) || "";
+  personaEl.textContent = "";
+  for (const [value, label] of PERSONA_PRESETS) {
+    const o = document.createElement("option");
+    o.value = value;
+    o.textContent = label;
+    personaEl.appendChild(o);
+  }
+  const custom = document.createElement("option");
+  custom.value = "__custom__";
+  custom.textContent = "✏️ Custom…";
+  personaEl.appendChild(custom);
+  const lib = getPersonaLib();
+  if (lib.length > 0) {
+    const sep = document.createElement("option");
+    sep.disabled = true;
+    sep.value = "__sep__";
+    sep.textContent = "— my personas —";
+    personaEl.appendChild(sep);
+    for (const p of lib) {
+      const o = document.createElement("option");
+      o.value = "saved:" + p.id;
+      o.textContent = "⭐ " + p.name;
+      personaEl.appendChild(o);
+    }
+  }
+  personaEl.value =
+    [...personaEl.options].some((o) => o.value === wanted) ? wanted : "";
+  syncPersonaUI();
+}
+
+function personaValue() {
+  const v = personaEl.value;
+  if (v === "__custom__") return personaCustomEl.value.trim();
+  if (v.startsWith("saved:")) {
+    const p = getPersonaLib().find((x) => x.id === v.slice(6));
+    return p ? p.desc : "";
+  }
+  return v;
+}
+
 personaEl.addEventListener("change", () => {
-  personaCustomEl.hidden = personaEl.value !== "__custom__";
-  localStorage.setItem(PERSONA_KEY, personaEl.value === "__custom__" ? "" : personaEl.value);
+  localStorage.setItem(PERSONA_KEY, personaEl.value);
+  syncPersonaUI();
 });
 personaCustomEl.addEventListener("input", () =>
   localStorage.setItem(PERSONA_CUSTOM_KEY, personaCustomEl.value),
 );
+
+personaSaveBtn.addEventListener("click", () => {
+  const desc = personaCustomEl.value.trim();
+  if (!desc) {
+    toast("Type a persona description first", "error");
+    return;
+  }
+  const name = prompt("Name this persona:", desc.slice(0, 30));
+  if (!name) return;
+  const lib = getPersonaLib();
+  const entry = {
+    id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    name,
+    desc,
+  };
+  lib.push(entry);
+  localStorage.setItem(PERSONAS_KEY, JSON.stringify(lib));
+  localStorage.setItem(PERSONA_KEY, "saved:" + entry.id);
+  rebuildPersonaOptions();
+  toast(`Saved persona "${name}"`, "info");
+});
+
+personaDelBtn.addEventListener("click", () => {
+  const id = personaEl.value.slice(6);
+  const lib = getPersonaLib().filter((x) => x.id !== id);
+  localStorage.setItem(PERSONAS_KEY, JSON.stringify(lib));
+  localStorage.setItem(PERSONA_KEY, "");
+  rebuildPersonaOptions();
+  toast("Persona deleted", "info");
+});
+
+function initPersona() {
+  rebuildPersonaOptions();
+}
 
 document.querySelectorAll(".quick-ask").forEach((btn) => {
   btn.addEventListener("click", () => {
