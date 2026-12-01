@@ -49,7 +49,11 @@ using a voice you cloned from your own audio file.
   subsequent calls.
 - **UX** — light/dark theme, toasts, keyboard shortcuts (`/` focus, Ctrl+K new
   chat), New chat button, original-vs-edited comparison slider, stop-audio
-  button, removable photo previews.
+  button, removable photo previews, and a 🔑 API-key box in the header: paste
+  the key once and it's POSTed to your server, which holds it in memory
+  (`POST /api/key`, status via `GET /api/key/status`); the browser keeps it
+  only in `sessionStorage` to re-apply after reloads. `.env` still works and
+  is overridden by the box for the running process.
 - **AI-photo extras** — extracts the embedded generation prompt from PNG
   metadata (`parameters`/`prompt` chunks) into a clickable chip; numbered
   alternative prompts become one-click "Option N" generate chips; aspect-ratio
@@ -113,6 +117,8 @@ docker compose up --build    # http://localhost:3000, reads .env, persists data/
   - `POST /api/speech` — `{ text, voiceId? }` → `audio/mpeg` bytes via
     `client.audio.speech.complete`.
   - `GET /api/personas` — lists `personas/*.md` files as `{ id, name, desc }`.
+  - `POST /api/key` — `{ key, bflKey? }` sets the API keys in server memory.
+  - `GET /api/key/status` — `{ set: boolean }` (never returns the key).
 - `public/` — vanilla HTML/CSS/JS chat UI. `public/voice.js` uses the SDK's
   browser voice-agent module (`@mistralai/mistralai/extra/voice-agents/browser`
   + `livekit-client`) and is bundled to `public/voice.bundle.js` with esbuild.

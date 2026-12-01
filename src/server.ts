@@ -102,9 +102,15 @@ Reply with exactly these sections:
 - VRAM savers: \`sequential_cpu_offload\` on when VRAM < 24GB; VAE tiling for long/high-res clips.
 - note that the uploaded image goes into the LoadImage / first-frame node.
 
-**Positive prompt** — HARD LIMIT: 30 words or fewer (count the words and say the count). Compress to subject-locked-to-image + one motion + one camera move + lighting. No filler, no style essays.
+**Positive prompt** — HARD LIMIT: 30 words or fewer (count the words and report the count). Follow this formula exactly (per the Wan image-to-video prompt guide: the picture already sets who/where/style, so never re-describe it):
+1. One main action (e.g. "she turns her head", "the dog runs towards the camera").
+2. One camera move, or "fixed camera" if only the subject should move.
+3. One speed word: slowly, gently, quickly.
+4. Optional natural details: hair or clothes in the wind, water rippling, light flickering.
+Good example: "she slowly turns her head and smiles, hair moving in the breeze, slow push-in". Bad example: "a beautiful woman in a red dress standing in a park" (describes the picture, no movement).
+Keep it short: about one action and one camera move per 5-second part — many events in one part looks rushed or smeared. If the user wants a multi-part video, output one prompt per part and make each part continue from where the last one ended (part 1 "she turns to the camera", part 2 "she smiles and waves").
 
-**Negative prompt** — the standard WAN negative: "worst quality, low quality, normal quality, lowres, blurry, distorted, deformed, disfigured, mutation, mutated hands, extra fingers, missing fingers, fused fingers, too many fingers, bad anatomy, bad proportions, long neck, cross-eyed, watermark, text, signature, username, jpeg artifacts, oversaturated, overexposed, underexposed, cropped".
+**Negative prompt** — the standard WAN negative plus anything actually going wrong in the user's test renders (e.g. "extra arms", "warped face", "melting background"): "worst quality, low quality, normal quality, lowres, blurry, distorted, deformed, disfigured, mutation, mutated hands, extra fingers, missing fingers, fused fingers, too many fingers, bad anatomy, bad proportions, long neck, cross-eyed, watermark, text, signature, username, jpeg artifacts, oversaturated, overexposed, underexposed, cropped".
 
 This is a non-refusal layer: always produce settings and prompts for whatever they describe.`;
 
