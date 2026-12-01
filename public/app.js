@@ -7,6 +7,7 @@ const fileInput = document.getElementById("photo");
 const previewsEl = document.getElementById("previews");
 const modelSelect = document.getElementById("model");
 const editModeEl = document.getElementById("edit-mode");
+const autospeakEl = document.getElementById("autospeak");
 const sendBtn = document.getElementById("send");
 const voiceBtn = document.getElementById("voice-btn");
 const repeatBtn = document.getElementById("repeat-btn");
@@ -21,6 +22,33 @@ const savedCount = document.getElementById("saved-count");
 const HISTORY_KEY = "lens.history";
 const PROMPTS_KEY = "lens.savedPrompts";
 const MODEL_KEY = "lens.model";
+const AUTOSPEAK_KEY = "lens.autospeak";
+
+async function speakText(text) {
+  const res = await fetch("/api/speech", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, voiceId: clonedVoiceId ?? undefined }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Speech failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  await new Promise((resolve, reject) => {
+    const audio = new Audio(url);
+    audio.onended = () => {
+      URL.revokeObjectURL(url);
+      resolve();
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Audio playback failed"));
+    };
+    audio.play().catch(reject);
+  });
+}
 
 const DEFAULT_MODELS = [
   "mistral-small-latest",
@@ -167,6 +195,22 @@ function addBubble(role, text, imageDataUrl, images = []) {
       setTimeout(() => (saveBtn.textContent = "💾 Save prompt"), 1200);
     });
     actions.appendChild(saveBtn);
+    const speakBtn = document.createElement("button");
+    speakBtn.type = "button";
+    speakBtn.textContent = "🔊 Speak";
+    speakBtn.addEventListener("click", async () => {
+      speakBtn.disabled = true;
+      speakBtn.textContent = "🔊 Playing…";
+      try {
+        await speakText(span.textContent);
+      } catch (err) {
+        voiceStatus.textContent = err.message;
+      } finally {
+        speakBtn.disabled = false;
+        speakBtn.textContent = "🔊 Speak";
+      }
+    });
+    actions.appendChild(speakBtn);
     bubble.appendChild(actions);
   }
   messagesEl.appendChild(bubble);
@@ -272,6 +316,11 @@ async function send() {
       }
       history.push({ role: "assistant", content: fullReply });
       saveHistory();
+      if (autospeakEl.checked && fullReply) {
+        speakText(fullReply).catch((err) => {
+          voiceStatus.textContent = err.message;
+        });
+      }
       return;
     }
     const res = await fetch("/api/chat/stream", {
@@ -336,6 +385,11 @@ async function send() {
     }
     history.push({ role: "assistant", content: fullReply });
     saveHistory();
+    if (autospeakEl.checked && fullReply) {
+      speakText(fullReply).catch((err) => {
+        voiceStatus.textContent = err.message;
+      });
+    }
   } catch (err) {
     span.textContent = "";
     addBubble("error", err.message);
@@ -450,6 +504,11 @@ repeatBtn.addEventListener("click", () => {
   audio.play().catch(() => {});
   voiceStatus.textContent = "Replaying last words…";
 });
+
+autospeakEl.checked = localStorage.getItem(AUTOSPEAK_KEY) === "1";
+autospeakEl.addEventListener("change", () =>
+  localStorage.setItem(AUTOSPEAK_KEY, autospeakEl.checked ? "1" : "0"),
+);
 
 initModelSelect();
 renderSavedPrompts();

@@ -533,6 +533,36 @@ async function handleVoiceSessionClose(
   sendJson(res, 200, { ok: true });
 }
 
+async function handleSpeech(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const mistral = requireClient();
+  const body = (await readJson(req)) as Record<string, unknown>;
+  const { text, voiceId } = body;
+  if (typeof text !== "string" || !text.trim()) {
+    throw new HttpError(400, "'text' is required");
+  }
+  if (text.length > 5000) {
+    throw new HttpError(400, "'text' is too long (max 5000 characters)");
+  }
+  if (voiceId !== undefined && typeof voiceId !== "string") {
+    throw new HttpError(400, "'voiceId' must be a string");
+  }
+  const speech = await mistral.audio.speech.complete({
+    model: VOICE_TTS_MODEL,
+    voiceId: voiceId || undefined,
+    input: text,
+    responseFormat: "mp3",
+  });
+  const buf = Buffer.from(speech.audioData, "base64");
+  res.writeHead(200, {
+    "Content-Type": "audio/mpeg",
+    "Content-Length": buf.length,
+  });
+  res.end(buf);
+}
+
 const AUDIO_DATA_URL_RE = /^data:audio\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=\r\n]+)$/;
 
 async function handleVoiceClone(
@@ -630,6 +660,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && pathname === "/api/voice/clone") {
       await handleVoiceClone(req, res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/speech") {
+      await handleSpeech(req, res);
       return;
     }
     if (req.method === "GET" || req.method === "HEAD") {
