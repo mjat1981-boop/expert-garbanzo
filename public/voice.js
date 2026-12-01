@@ -4,6 +4,11 @@ let session = null;
 let recorder = null;
 let lastChunks = [];
 
+function authHeaders() {
+  const token = sessionStorage.getItem("lens.token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 function startRemoteCapture(track) {
   try {
     const rec = new MediaRecorder(new MediaStream([track]));
@@ -40,7 +45,7 @@ export async function startVoiceCall({ voiceId, context, ...handlers }) {
     createSession: async (tools) => {
       const res = await fetch("/api/voice/session", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
           tools: tools ?? null,
           ...(voiceId ? { voiceId } : {}),
@@ -56,6 +61,7 @@ export async function startVoiceCall({ voiceId, context, ...handlers }) {
     deleteSession: async (id) => {
       await fetch(`/api/voice/session/${encodeURIComponent(id)}/close`, {
         method: "POST",
+        headers: authHeaders(),
       });
     },
   });

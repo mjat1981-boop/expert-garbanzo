@@ -29,13 +29,32 @@ using a voice you cloned from your own audio file.
   chat as context so it remembers previous responses. When you ask to preserve
   facial features/identity in a regenerated image, the generation prompt gets a
   detailed face description plus identity-lock keywords.
+- **Speak replies aloud** — 🔊 button on every assistant message, or the
+  "🔊 Speak replies" toggle to read each reply automatically. Uses
+  `client.audio.speech` (`voxtral-mini-tts-3`) with your cloned `voiceId` when
+  one exists, so replies come out in the voice you cloned.
 - **Voice agent call** — a realtime voice session (mic + speaker in the
   browser) powered by `client.audio.sessions` over LiveKit, with live
   transcripts, a replay button for the agent's last words, and STT/TTS model
   selection via env vars.
 - **Voice cloning** — upload any audio file; the server calls
-  `client.audio.voices.create` with the base64 sample and the resulting
-  `voiceId` is used as the TTS voice for subsequent calls.
+  `client.audio.voices.create` with the base64 sample (auto-trimmed to 20s,
+  kept for 365 days) and the resulting `voiceId` is used as the TTS voice for
+  subsequent calls.
+- **UX** — light/dark theme, toasts, keyboard shortcuts (`/` focus, Ctrl+K new
+  chat), New chat button, original-vs-edited comparison slider, stop-audio
+  button, removable photo previews.
+- **AI-photo extras** — extracts the embedded generation prompt from PNG
+  metadata (`parameters`/`prompt` chunks) into a clickable chip; numbered
+  alternative prompts become one-click "Option N" generate chips; aspect-ratio
+  control for generations/edits.
+- **Voice call extras** — push-to-talk (hold 🎤), output mute, emotion tags
+  for spoken replies, and the call transcript is saved into chat history on
+  hang-up.
+- **Platform** — server-side history in `data/history.json` (synced via
+  `/api/history`), optional `APP_TOKEN` auth (Bearer or `?token=`, cookie for
+  the page), per-IP rate limiting, session token counter (🪙), Dockerfile +
+  `docker compose up`.
 
 ## Setup
 
@@ -65,6 +84,12 @@ npm start              # serves on PORT (default 3000)
 
 If you edit `public/voice.js`, re-run `npm run bundle`.
 
+## Docker
+
+```bash
+docker compose up --build    # http://localhost:3000, reads .env, persists data/ locally
+```
+
 ## How it works
 
 - `src/server.ts` — dependency-free Node HTTP server (TypeScript). Serves the
@@ -79,6 +104,8 @@ If you edit `public/voice.js`, re-run `npm run bundle`.
   - `POST /api/voice/session/:id/close` — ends a voice session.
   - `POST /api/voice/clone` — `{ name, audioDataUrl, filename }` →
     `{ voiceId, name }` via `client.audio.voices.create`.
+  - `POST /api/speech` — `{ text, voiceId? }` → `audio/mpeg` bytes via
+    `client.audio.speech.complete`.
 - `public/` — vanilla HTML/CSS/JS chat UI. `public/voice.js` uses the SDK's
   browser voice-agent module (`@mistralai/mistralai/extra/voice-agents/browser`
   + `livekit-client`) and is bundled to `public/voice.bundle.js` with esbuild.
@@ -97,3 +124,5 @@ If you edit `public/voice.js`, re-run `npm run bundle`.
 | `VOICE_TTS_MODEL`  | no       | Voice TTS model (default `voxtral-mini-tts-3`)                      |
 | `BFL_API_KEY`      | no       | Black Forest Labs key; enables the "Edit original" img2img toggle   |
 | `BFL_MODEL`        | no       | BFL model (default `flux-kontext-pro`)                              |
+| `APP_TOKEN`        | no       | If set, all routes require this token (Bearer header or `?token=`)   |
+| `RATE_LIMIT`       | no       | Max API requests per IP per minute (default `60`)                   |

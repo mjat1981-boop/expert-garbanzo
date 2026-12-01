@@ -74,6 +74,20 @@ const cloneStatus = document.getElementById("clone-status");
 const savedList = document.getElementById("saved-prompts");
 const savedCount = document.getElementById("saved-count");
 
+const urlParams = new URLSearchParams(location.search);
+if (urlParams.get("token")) sessionStorage.setItem("lens.token", urlParams.get("token"));
+
+function apiFetch(url, opts = {}) {
+  const token = sessionStorage.getItem("lens.token");
+  return fetch(url, {
+    ...opts,
+    headers: {
+      ...(opts.headers || {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+}
+
 const HISTORY_KEY = "lens.history";
 const PROMPTS_KEY = "lens.savedPrompts";
 const MODEL_KEY = "lens.model";
@@ -127,7 +141,7 @@ stopAudioBtn.addEventListener("click", stopAudio);
 async function speakText(text) {
   const emotion = emotionEl.value;
   const input = emotion ? `<emotion:${emotion}> ${text}` : text;
-  const res = await fetch("/api/speech", {
+  const res = await apiFetch("/api/speech", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: input, voiceId: clonedVoiceId ?? undefined }),
@@ -175,6 +189,20 @@ function saveHistory() {
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-100)));
   } catch {}
+  apiFetch("/api/history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ history: history.slice(-200) }),
+  }).catch(() => {});
+}
+
+let sessionTokens = 0;
+
+function addUsage(u) {
+  if (!u) return;
+  sessionTokens += (u.promptTokens ?? 0) + (u.completionTokens ?? 0);
+  const el = document.getElementById("cost");
+  if (el) el.textContent = `🪙 ${sessionTokens}`;
 }
 
 function getSavedPrompts() {
@@ -227,7 +255,7 @@ function renderSavedPrompts() {
 async function initModelSelect() {
   let models = DEFAULT_MODELS;
   try {
-    const res = await fetch("/api/health");
+    const res = await apiFetch("/api/health");
     const data = await res.json();
     if (Array.isArray(data.models) && data.models.length > 0) models = data.models;
   } catch {}
@@ -518,7 +546,7 @@ async function send() {
   const editMode = editModeEl.checked && imageDataUrls && imageDataUrls.length > 0;
   try {
     if (editMode) {
-      const res = await fetch("/api/chat", {
+      const res = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -532,6 +560,7 @@ async function send() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      if (data.usage) addUsage(data.usage);
       fullReply = data.reply || "";
       span.textContent = fullReply;
       maybeRenderVariations(span.parentElement, span);
@@ -560,7 +589,7 @@ async function send() {
       }
       return;
     }
-    const res = await fetch("/api/chat/stream", {
+    const res = await apiFetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -601,6 +630,7 @@ async function send() {
         } else if (evt.error) {
           throw new Error(evt.error);
         } else if (evt.done) {
+          if (evt.usage) addUsage(evt.usage);
           fullReply = evt.reply || fullReply;
           span.textContent = fullReply || "…";
           maybeRenderVariations(span.parentElement, span);
@@ -736,7 +766,7 @@ cloneBtn.addEventListener("click", async () => {
     cloneStatus.textContent = sample.trimmed
       ? `Sample was ${sample.duration.toFixed(1)}s — trimmed to ${sample.trimmedTo.toFixed(1)}s (cloning works best with 5–25s of clean speech). Cloning…`
       : "Cloning voice…";
-    const res = await fetch("/api/voice/clone", {
+    const res = await apiFetch("/api/voice/clone", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -863,6 +893,19 @@ autospeakEl.addEventListener("change", () =>
   localStorage.setItem(AUTOSPEAK_KEY, autospeakEl.checked ? "1" : "0"),
 );
 
+async function initHistory() {
+  let serverHist = null;
+  try {
+    const r = await apiFetch("/api/history");
+    if (r.ok) {
+      const data = await r.json();
+      if (Array.isArray(data.history)) serverHist = data.history;
+    }
+  } catch {}
+  history = serverHist && serverHist.length > 0 ? serverHist : loadHistory();
+  renderHistory();
+}
+
 initModelSelect();
 renderSavedPrompts();
-renderHistory();
+initHistory();

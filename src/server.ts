@@ -1,6 +1,6 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Mistral } from "@mistralai/mistralai";
@@ -53,6 +53,11 @@ const VOICE_TTS_MODEL = process.env.VOICE_TTS_MODEL ?? "voxtral-mini-tts-3";
 const BFL_API_KEY = process.env.BFL_API_KEY ?? "";
 const BFL_MODEL = process.env.BFL_MODEL ?? "flux-kontext-pro";
 const BFL_BASE_URL = "https://api.blackforestlabs.ai/v1";
+const APP_TOKEN = process.env.APP_TOKEN ?? "";
+const RATE_LIMIT = Number(process.env.RATE_LIMIT ?? 60);
+const RATE_WINDOW_MS = 60_000;
+const DATA_DIR = path.join(PUBLIC_DIR, "..", "data");
+const HISTORY_FILE = path.join(DATA_DIR, "history.json");
 const MAX_BODY_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
 const ASPECT_RATIOS = ["auto", "1:1", "4:5", "3:4", "16:9", "9:16"];
@@ -196,32 +201,6 @@ function parseChatBody(body: unknown): ParsedChat {
     }
     effectiveModel = model;
   }
-  let hist: HistoryMessage[] = [];
-  if (history !== undefined) {
-    if (!Array.isArray(history) || history.length > 100) {
-      throw new HttpError(400, "'history' must be an array of at most 100 messages");
-    }
-    hist = history.map((entry) => {
-      if (typeof entry !== "object" || entry === null) {
-        throw new HttpError(400, "Invalid history entry");
-      }
-      const { role, content } = entry as Record<string, unknown>;
-      if (
-        (role !== "user" && role !== "assistant") ||
-        typeof content !== "string" ||
-        content.length > 20000
-      ) {
-        throw new HttpError(400, "Invalid history entry");
-      }
-      return {
-        role,
-        content:
-          role === "assistant" && content.trim() === ""
-            ? "(image response)"
-            : content,
-      };
-    });
-  }
   if (aspectRatio !== undefined && typeof aspectRatio !== "string") {
     throw new HttpError(400, "'aspectRatio' must be a string");
   }
@@ -232,11 +211,87 @@ function parseChatBody(body: unknown): ParsedChat {
   return {
     message: message ?? "",
     imageDataUrls: images,
-    history: hist,
+    history: parseHistory(history),
     model: effectiveModel,
     edit: edit === true,
     aspectRatio: ratio,
   };
+}
+
+function parseHistory(history: unknown): HistoryMessage[] {
+  if (history === undefined) return [];
+  if (!Array.isArray(history) || history.length > 100) {
+    throw new HttpError(400, "'history' must be an array of at most 100 messages");
+  }
+  return history.map((entry) => {
+    if (typeof entry !== "object" || entry === null) {
+      throw new HttpError(400, "Invalid history entry");
+    }
+    const { role, content } = entry as Record<string, unknown>;
+    if (
+      (role !== "user" && role !== "assistant") ||
+      typeof content !== "string" ||
+      content.length > 20000
+    ) {
+      throw new HttpError(400, "Invalid history entry");
+    }
+    return {
+      role,
+      content:
+        role === "assistant" && content.trim() === ""
+          ? "(image response)"
+          : content,
+    };
+  });
+}
+
+async function readServerHistory(): Promise<HistoryMessage[]> {
+  try {
+    const parsed = JSON.parse(await readFile(HISTORY_FILE, "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeServerHistory(history: HistoryMessage[]): Promise<void> {
+  await mkdir(DATA_DIR, { recursive: true });
+  await writeFile(HISTORY_FILE, JSON.stringify(history.slice(-200)));
+}
+
+async function handleHistoryGet(res: http.ServerResponse): Promise<void> {
+  sendJson(res, 200, { history: await readServerHistory() });
+}
+
+async function handleHistoryPost(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const body = (await readJson(req)) as Record<string, unknown>;
+  const hist = parseHistory(body.history);
+  await writeServerHistory(hist);
+  sendJson(res, 200, { ok: true });
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(ip);
+  if (!bucket || now > bucket.resetAt) {
+    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > RATE_LIMIT;
+}
+
+function isAuthorized(req: http.IncomingMessage, url: URL): boolean {
+  if (!APP_TOKEN) return true;
+  if (req.headers.authorization === `Bearer ${APP_TOKEN}`) return true;
+  if (url.searchParams.get("token") === APP_TOKEN) return true;
+  const cookie = req.headers.cookie ?? "";
+  return cookie.split(";").some((c) => c.trim() === `app_token=${APP_TOKEN}`);
 }
 
 function contentToText(content: unknown): string {
@@ -426,6 +481,7 @@ async function handleChat(
       images: [editedUrl],
       model: parsed.model,
       via: "bfl-kontext",
+      usage: completion.usage ?? null,
     });
     return;
   }
@@ -449,7 +505,12 @@ async function handleChat(
   const rawReply = contentToText(chunks);
   const { images, cleanText } = await collectImages(mistral, chunks, rawReply);
   const reply = cleanText || (images.length > 0 ? "Here is the regenerated image:" : "");
-  sendJson(res, 200, { reply, images, model: parsed.model });
+  sendJson(res, 200, {
+    reply,
+    images,
+    model: parsed.model,
+    usage: completion.usage ?? null,
+  });
 }
 
 async function handleChatStream(
@@ -478,7 +539,9 @@ async function handleChatStream(
 
   let rawText = "";
   const chunks: unknown[] = [];
+  let usage: unknown = null;
   for await (const event of stream) {
+    if (event.data?.usage) usage = event.data.usage;
     const delta = event.data?.choices?.[0]?.delta;
     if (!delta) continue;
     if (typeof delta.content === "string") {
@@ -500,6 +563,7 @@ async function handleChatStream(
     reply: cleanText || (images.length > 0 ? "Here is the regenerated image:" : ""),
     images,
     model: parsed.model,
+    usage,
   });
   res.end();
 }
@@ -652,6 +716,24 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const pathname = url.pathname;
 
+    if (APP_TOKEN && url.searchParams.get("token") === APP_TOKEN) {
+      res.setHeader(
+        "Set-Cookie",
+        `app_token=${APP_TOKEN}; HttpOnly; SameSite=Lax; Path=/`,
+      );
+    }
+    if (!isAuthorized(req, url)) {
+      sendJson(res, 401, { error: "Unauthorized — set APP_TOKEN and pass it as ?token= or Bearer" });
+      return;
+    }
+    if (pathname.startsWith("/api/")) {
+      const ip = req.socket.remoteAddress ?? "unknown";
+      if (isRateLimited(ip)) {
+        sendJson(res, 429, { error: "Rate limit exceeded — slow down" });
+        return;
+      }
+    }
+
     if (req.method === "GET" && pathname === "/api/health") {
       sendJson(res, 200, { ok: true, model: CHAT_MODEL, models: CHAT_MODELS });
       return;
@@ -679,6 +761,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && pathname === "/api/speech") {
       await handleSpeech(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/history") {
+      await handleHistoryGet(res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/history") {
+      await handleHistoryPost(req, res);
       return;
     }
     if (req.method === "GET" || req.method === "HEAD") {
