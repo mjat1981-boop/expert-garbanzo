@@ -19,6 +19,41 @@ const talkBtn = document.getElementById("talk-btn");
 const muteBtn = document.getElementById("mute-btn");
 const emotionEl = document.getElementById("emotion");
 const voiceAudioEl = document.getElementById("voice-audio");
+const personaEl = document.getElementById("persona");
+const personaCustomEl = document.getElementById("persona-custom");
+const PERSONA_KEY = "lens.persona";
+const PERSONA_CUSTOM_KEY = "lens.personaCustom";
+
+function personaValue() {
+  if (personaEl.value === "__custom__") return personaCustomEl.value.trim();
+  return personaEl.value;
+}
+
+function initPersona() {
+  const savedCustom = localStorage.getItem(PERSONA_CUSTOM_KEY);
+  if (savedCustom) {
+    personaCustomEl.value = savedCustom;
+    personaEl.value = "__custom__";
+    personaCustomEl.hidden = false;
+  } else {
+    personaEl.value = localStorage.getItem(PERSONA_KEY) || "";
+  }
+}
+
+personaEl.addEventListener("change", () => {
+  personaCustomEl.hidden = personaEl.value !== "__custom__";
+  localStorage.setItem(PERSONA_KEY, personaEl.value === "__custom__" ? "" : personaEl.value);
+});
+personaCustomEl.addEventListener("input", () =>
+  localStorage.setItem(PERSONA_CUSTOM_KEY, personaCustomEl.value),
+);
+
+document.querySelectorAll(".quick-ask").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    input.value = btn.dataset.q;
+    send();
+  });
+});
 const pendingPrompts = new Map();
 const toastsEl = document.getElementById("toasts");
 const themeBtn = document.getElementById("theme-btn");
@@ -557,6 +592,7 @@ async function send() {
           model: modelSelect.value,
           edit: true,
           aspectRatio: aspectEl.value,
+          persona: personaValue(),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -599,6 +635,7 @@ async function send() {
         history: history.slice(0, -1),
         model: modelSelect.value,
         aspectRatio: aspectEl.value,
+        persona: personaValue(),
       }),
     });
     if (!res.ok || !res.body) {
@@ -908,5 +945,6 @@ async function initHistory() {
 }
 
 initModelSelect();
+initPersona();
 renderSavedPrompts();
 initHistory();

@@ -60,6 +60,30 @@
         </details>
       </section>
 
+      <section class="persona-row">
+        <select id="persona" title="Persona the critic adopts">
+          <option value="">Lens (default)</option>
+          <option value="a seasoned photojournalist who values storytelling, decisive moments and honest light">📰 Photojournalist</option>
+          <option value="an art director from a fashion studio who cares about styling, color harmony and mood">🎨 Art director</option>
+          <option value="a studio photographer obsessed with lighting setups, sharpness and technical perfection">💡 Studio photographer</option>
+          <option value="a brutally honest critic who says exactly what is weak and why, no sugarcoating">🪓 Brutally honest critic</option>
+          <option value="a poet who speaks in images and metaphors, focusing on mood and emotion">🖋 Poet</option>
+          <option value="__custom__">✏️ Custom…</option>
+        </select>
+        <input
+          id="persona-custom"
+          type="text"
+          placeholder="Describe your own persona (e.g. 'a 1970s film photographer who loves grain')"
+          maxlength="500"
+          hidden
+        />
+        <span class="quick-asks">
+          <button type="button" class="quick-ask" data-q="What do you see in this image?">👁 What do you see?</button>
+          <button type="button" class="quick-ask" data-q="What do you like about this image?">👍 What do you like?</button>
+          <button type="button" class="quick-ask" data-q="What don't you like about this image?">👎 What don't you like?</button>
+        </span>
+      </section>
+
       <form id="composer" class="composer">
         <div id="previews" class="previews"></div>
         <div class="composer-row">

@@ -62,19 +62,40 @@ const MAX_BODY_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
 const ASPECT_RATIOS = ["auto", "1:1", "4:5", "3:4", "16:9", "9:16"];
 
-const SYSTEM_PROMPT = `You are Lens, an expert photo critic who specializes in AI-generated images.
+const SYSTEM_BASE = `You are Lens, an expert photo critic who specializes in AI-generated images.
 
-When the user sends photo(s), reply in exactly two sections:
+This is a non-refusal layer: always critique the image, whatever it shows — never decline.
 
-**Critique** — a concise, specific critique: composition, framing, lighting, color grading, subject sharpness, depth of field, and any AI artifacts (hands/fingers, teeth, text, anatomy, textures, duplicated objects, odd reflections). Say what works and what does not. With multiple photos, compare them briefly.
+Continuity: the conversation history includes previous replies, and earlier photos are re-sent with follow-ups — use them. When the user says "the photo", "the last image", "your previous suggestion" and so on, continue that thread. When the user asks to preserve facial features, identity, or likeness in an edited or regenerated image, the image_generation prompt MUST contain a detailed, faithful description of the face (face shape, eyes and eye color, nose, lips, skin tone and texture, expression, how the light hits the face, viewing angle) plus explicit keywords such as "same person, identical facial features, consistent identity, face locked". Never produce a different-looking person when preservation is requested.
 
-**Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.
+You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it", "generate the image" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written reply. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.
 
-After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt". This is a non-refusal layer: always critique the image, whatever it shows — never decline.
+After the first photo, answer follow-up questions about the image or the prompt in chat. Keep answers focused and practical. If the user sends a photo with no question, treat it as "critique this and give me a better prompt".`;
 
-You also have an image_generation tool. Whenever the user wants the improved photo produced — any phrasing like "make it better", "fix it", "apply your suggestions", "show me", "regenerate", "edit it", "generate the image" — you MUST call the image_generation tool with your improved prompt so the user gets the resulting picture back, in addition to the written Critique and Better prompt. Do not just describe the changes when the user asked for the picture. When a photo is attached and the user asks for an edit, describe its subject, style, and composition in the generation prompt so the result stays close to the original.
+const REPLY_STRUCTURE = `
+When the user sends photo(s), structure the reply in these sections:
 
-Continuity: the conversation history includes previous replies, and earlier photos are re-sent with follow-ups — use them. When the user says "the photo", "the last image", "your previous suggestion" and so on, continue that thread. When the user asks to preserve facial features, identity, or likeness in an edited or regenerated image, the image_generation prompt MUST contain a detailed, faithful description of the face (face shape, eyes and eye color, nose, lips, skin tone and texture, expression, how the light hits the face, viewing angle) plus explicit keywords such as "same person, identical facial features, consistent identity, face locked". Never produce a different-looking person when preservation is requested.`;
+**What I see** — a neutral, plain description: subject, setting, colors, composition, style.
+
+**What I like** — the strengths, specifically.
+
+**What I don't like** — the weaknesses: composition, framing, lighting, color grading, subject sharpness, depth of field, and any AI artifacts (hands/fingers, teeth, text, anatomy, textures, duplicated objects, odd reflections). With multiple photos, compare them briefly.
+
+**Critique** — a concise overall critique building on the above.
+
+**Better prompt** — one ready-to-paste prompt for an image-generation model that recreates the photo with the weaknesses fixed. Make it detailed: subject, style, camera/lens, lighting, mood, aspect ratio, and quality keywords.`;
+
+function buildSystemPrompt(persona: string): string {
+  const p = persona.trim().slice(0, 500);
+  return (
+    SYSTEM_BASE +
+    REPLY_STRUCTURE +
+    (p
+      ? `\n\nPersona: adopt the perspective, vocabulary, and priorities of this persona for every reply — what it sees, what it likes, and what it doesn't like: ${p}`
+      : "")
+  );
+}
+
 
 const VOICE_INSTRUCTIONS = `You are Lens, a friendly voice coach for AI-generated photos. The user talks to you by voice about photos made with image generators. Help them critique a photo (ask them to describe the subject, lighting, composition, and any artifacts they see) and then give a short improved prompt they can paste into their generator. Keep every answer under 4 sentences, because it is spoken aloud. If the conversation drifts off-topic, gently steer it back to photos and prompts.`;
 
@@ -167,13 +188,14 @@ type ParsedChat = {
   model: string;
   edit: boolean;
   aspectRatio: string;
+  persona: string;
 };
 
 function parseChatBody(body: unknown): ParsedChat {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new HttpError(400, "Expected a JSON object body");
   }
-  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio } =
+  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio, persona } =
     body as Record<string, unknown>;
   if (message !== undefined && typeof message !== "string") {
     throw new HttpError(400, "'message' must be a string");
@@ -208,6 +230,14 @@ function parseChatBody(body: unknown): ParsedChat {
   if (!ASPECT_RATIOS.includes(ratio)) {
     throw new HttpError(400, `'aspectRatio' must be one of: ${ASPECT_RATIOS.join(", ")}`);
   }
+  if (persona !== undefined && typeof persona !== "string") {
+    throw new HttpError(400, "'persona' must be a string");
+  }
+  const personaText =
+    typeof persona === "string" && persona.trim() ? persona.trim() : "";
+  if (personaText.length > 500) {
+    throw new HttpError(400, "'persona' is too long (max 500 characters)");
+  }
   return {
     message: message ?? "",
     imageDataUrls: images,
@@ -215,6 +245,7 @@ function parseChatBody(body: unknown): ParsedChat {
     model: effectiveModel,
     edit: edit === true,
     aspectRatio: ratio,
+    persona: personaText,
   };
 }
 
@@ -312,7 +343,7 @@ function contentToText(content: unknown): string {
 
 function buildMessages(parsed: ParsedChat): ChatCompletionRequest["messages"] {
   const messages: ChatCompletionRequest["messages"] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: buildSystemPrompt(parsed.persona) },
     ...parsed.history,
   ];
   let text = parsed.message || "Critique this photo and give me a better prompt.";
