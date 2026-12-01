@@ -385,6 +385,7 @@ let history = loadHistory();
 let pendingImages = [];
 let lastImage = null;
 let clonedVoiceId = null;
+let clonedVoiceName = null;
 let inCall = false;
 const transcriptSpans = new Map();
 
@@ -434,12 +435,39 @@ function getSavedPrompts() {
   }
 }
 
-function savePrompt(text) {
+function makeThumb(dataUrl) {
+  return new Promise((resolve) => {
+    if (!dataUrl) return resolve(null);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const max = 160;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL("image/jpeg", 0.75));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function savePrompt(text, extra = {}) {
   const prompts = getSavedPrompts();
+  const mode = extra.mode || "critic";
   const entry = {
     at: new Date().toISOString(),
-    title: text.split("\n")[0].slice(0, 60) || "Prompt",
+    title:
+      (mode === "wan22" ? "WAN 2.2 · " : "") +
+      (text.split("\n")[0].slice(0, 60) || "Prompt"),
     text,
+    mode,
+    thumb: extra.thumb || null,
   };
   prompts.unshift(entry);
   localStorage.setItem(PROMPTS_KEY, JSON.stringify(prompts.slice(0, 50)));
@@ -452,6 +480,24 @@ function renderSavedPrompts() {
   savedList.textContent = "";
   for (const p of prompts) {
     const li = document.createElement("li");
+    if (p.thumb) {
+      const im = document.createElement("img");
+      im.className = "saved-thumb";
+      im.src = p.thumb;
+      im.alt = "Source photo";
+      im.title = "The photo this prompt was made for";
+      li.appendChild(im);
+    }
+    const span = document.createElement("span");
+    span.textContent = p.title;
+    span.title = p.text + "\n\nClick to load into the prompt box";
+    span.addEventListener("click", () => {
+      input.value = p.text;
+      input.focus();
+    });
+    const modeTag = document.createElement("span");
+    modeTag.className = "saved-mode";
+    modeTag.textContent = p.mode === "wan22" ? "WAN" : p.mode === "chat" ? "chat" : "critic";
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "copy-btn";
@@ -463,11 +509,9 @@ function renderSavedPrompts() {
         setTimeout(() => (btn.textContent = "Copy"), 1200);
       } catch {}
     });
-    const span = document.createElement("span");
-    span.textContent = p.title;
-    span.title = p.text;
-    li.appendChild(btn);
     li.appendChild(span);
+    li.appendChild(modeTag);
+    li.appendChild(btn);
     savedList.appendChild(li);
   }
 }
@@ -548,9 +592,10 @@ function compareSlider(originalSrc, editedSrc) {
   return wrap;
 }
 
-function addBubble(role, text, imageDataUrl, images = []) {
+function addBubble(role, text, imageDataUrl, images = [], thumbSrc = null) {
   const bubble = document.createElement("div");
   bubble.className = `message ${role}`;
+  if (thumbSrc) bubble.dataset.thumbSrc = thumbSrc;
   if (imageDataUrl) {
     const wrap = document.createElement("div");
     wrap.className = "img-wrap";
@@ -600,9 +645,13 @@ function addBubble(role, text, imageDataUrl, images = []) {
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
     saveBtn.textContent = "💾 Save prompt";
-    saveBtn.addEventListener("click", () => {
+    saveBtn.addEventListener("click", async () => {
       const m = /\*\*Better prompt\*\*\s*([\s\S]+)/i.exec(span.textContent);
-      savePrompt((m ? m[1] : span.textContent).trim());
+      const thumb = await makeThumb(bubble.dataset.thumbSrc || null);
+      savePrompt((m ? m[1] : span.textContent).trim(), {
+        mode: modeEl.value,
+        thumb,
+      });
       saveBtn.textContent = "Saved ✓";
       setTimeout(() => (saveBtn.textContent = "💾 Save prompt"), 1200);
     });
@@ -762,7 +811,13 @@ async function send() {
   saveHistory();
   setBusy(true);
 
-  const span = addBubble("assistant", "…");
+  const span = addBubble(
+    "assistant",
+    "…",
+    undefined,
+    [],
+    images[0] || lastImage || null,
+  );
   let fullReply = "";
   const editMode = editModeEl.checked && imageDataUrls && imageDataUrls.length > 0;
   try {
@@ -1005,7 +1060,8 @@ cloneBtn.addEventListener("click", async () => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Clone failed (${res.status})`);
     clonedVoiceId = data.voiceId;
-    cloneStatus.textContent = `Cloned "${data.name}" → voiceId ${data.voiceId} (used in voice calls)`;
+    clonedVoiceName = data.name;
+    cloneStatus.textContent = `Cloned "${data.name}" → voiceId ${data.voiceId} (saved on the server — used in voice calls & TTS)`;
   } catch (err) {
     cloneStatus.textContent = err.message;
     toast(err.message);
@@ -1133,9 +1189,23 @@ async function initHistory() {
   renderHistory();
 }
 
+async function initSavedVoice() {
+  try {
+    const r = await apiFetch("/api/voice/last");
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data.voice && data.voice.voiceId) {
+      clonedVoiceId = data.voice.voiceId;
+      clonedVoiceName = data.voice.name || data.voice.voiceId;
+      cloneStatus.textContent = `Using saved voice "${clonedVoiceName}" (voiceId ${clonedVoiceId}) — kept 365 days, no need to re-clone`;
+    }
+  } catch {}
+}
+
 initModelSelect();
 initPersona();
 loadMdPersonas();
 renderSavedPrompts();
 initHistory();
 initKey();
+initSavedVoice();

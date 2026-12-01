@@ -113,7 +113,10 @@ docker compose up --build    # http://localhost:3000, reads .env, persists data/
     The API key never reaches the browser.
   - `POST /api/voice/session/:id/close` — ends a voice session.
   - `POST /api/voice/clone` — `{ name, audioDataUrl, filename }` →
-    `{ voiceId, name }` via `client.audio.voices.create`.
+    `{ voiceId, name }` via `client.audio.voices.create`; the voiceId is also
+    persisted to `data/voice.json` so it survives restarts.
+  - `GET /api/voice/last` — `{ voice: { voiceId, name, at } | null }`, the last
+    cloned voice (used automatically for voice calls and 🔊 TTS).
   - `POST /api/speech` — `{ text, voiceId? }` → `audio/mpeg` bytes via
     `client.audio.speech.complete`.
   - `GET /api/personas` — lists `personas/*.md` files as `{ id, name, desc }`.

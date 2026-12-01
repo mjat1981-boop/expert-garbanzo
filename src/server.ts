@@ -58,6 +58,7 @@ const RATE_LIMIT = Number(process.env.RATE_LIMIT ?? 60);
 const RATE_WINDOW_MS = 60_000;
 const DATA_DIR = path.join(PUBLIC_DIR, "..", "data");
 const HISTORY_FILE = path.join(DATA_DIR, "history.json");
+const VOICE_FILE = path.join(DATA_DIR, "voice.json");
 const PERSONAS_DIR = path.join(PUBLIC_DIR, "..", "personas");
 const MAX_BODY_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
@@ -367,6 +368,19 @@ async function readServerHistory(): Promise<HistoryMessage[]> {
 async function writeServerHistory(history: HistoryMessage[]): Promise<void> {
   await mkdir(DATA_DIR, { recursive: true });
   await writeFile(HISTORY_FILE, JSON.stringify(history.slice(-200)));
+}
+
+async function readSavedVoice(): Promise<{ voiceId: string; name: string; at: string } | null> {
+  try {
+    const parsed = JSON.parse(await readFile(VOICE_FILE, "utf8"));
+    if (parsed && typeof parsed.voiceId === "string" && parsed.voiceId) return parsed;
+  } catch {}
+  return null;
+}
+
+async function writeSavedVoice(voice: { voiceId: string; name: string; at: string }): Promise<void> {
+  await mkdir(DATA_DIR, { recursive: true });
+  await writeFile(VOICE_FILE, JSON.stringify(voice));
 }
 
 async function handlePersonasGet(res: http.ServerResponse): Promise<void> {
@@ -819,6 +833,12 @@ async function handleVoiceClone(
     retentionNotice: 365,
   });
 
+  await writeSavedVoice({
+    voiceId: voice.id,
+    name: voice.name,
+    at: new Date().toISOString(),
+  }).catch(() => {});
+
   sendJson(res, 200, { voiceId: voice.id, name: voice.name });
 }
 
@@ -900,6 +920,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && pathname === "/api/voice/clone") {
       await handleVoiceClone(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/voice/last") {
+      sendJson(res, 200, { voice: await readSavedVoice() });
       return;
     }
     if (req.method === "POST" && pathname === "/api/speech") {
