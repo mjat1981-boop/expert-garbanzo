@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { Mistral } from "@mistralai/mistralai";
 import type { ChatCompletionRequest } from "@mistralai/mistralai/models/components";
 
+loadEnvFile();
+
 const PORT = Number(process.env.PORT ?? 3000);
-const CHAT_MODEL = "mistral-small-latest";
+const CHAT_MODEL = process.env.CHAT_MODEL ?? "mistral-small-latest";
 const VOICE_LLM_MODEL = "mistral-small-latest";
 const VOICE_STT_MODEL = "voxtral-mini-transcribe-realtime-3";
 const VOICE_TTS_MODEL = "voxtral-mini-tts-3";
@@ -58,8 +60,6 @@ function loadEnvFile(): void {
     if (process.env[key] === undefined) process.env[key] = value;
   }
 }
-
-loadEnvFile();
 
 const apiKey = process.env.MISTRAL_API_KEY;
 const client = apiKey ? new Mistral({ apiKey }) : null;
