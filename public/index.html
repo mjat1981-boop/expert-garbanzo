@@ -67,6 +67,14 @@
           <label class="edit-toggle" title="Send the original photo to FLUX Kontext for true image-to-image editing (needs BFL_API_KEY on the server)">
             <input id="edit-mode" type="checkbox" /> ✏️ Edit original
           </label>
+          <select id="aspect" title="Aspect ratio for generated/edited images">
+            <option value="auto">auto ▾</option>
+            <option value="1:1">1:1</option>
+            <option value="4:5">4:5</option>
+            <option value="3:4">3:4</option>
+            <option value="16:9">16:9</option>
+            <option value="9:16">9:16</option>
+          </select>
           <label class="edit-toggle" title="Read each assistant reply aloud using the cloned voice (or the default TTS voice)">
             <input id="autospeak" type="checkbox" /> 🔊 Speak replies
           </label>

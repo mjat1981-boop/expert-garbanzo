@@ -55,6 +55,7 @@ const BFL_MODEL = process.env.BFL_MODEL ?? "flux-kontext-pro";
 const BFL_BASE_URL = "https://api.blackforestlabs.ai/v1";
 const MAX_BODY_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
+const ASPECT_RATIOS = ["auto", "1:1", "4:5", "3:4", "16:9", "9:16"];
 
 const SYSTEM_PROMPT = `You are Lens, an expert photo critic who specializes in AI-generated images.
 
@@ -160,13 +161,14 @@ type ParsedChat = {
   history: HistoryMessage[];
   model: string;
   edit: boolean;
+  aspectRatio: string;
 };
 
 function parseChatBody(body: unknown): ParsedChat {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new HttpError(400, "Expected a JSON object body");
   }
-  const { message, imageDataUrl, imageDataUrls, history, model, edit } =
+  const { message, imageDataUrl, imageDataUrls, history, model, edit, aspectRatio } =
     body as Record<string, unknown>;
   if (message !== undefined && typeof message !== "string") {
     throw new HttpError(400, "'message' must be a string");
@@ -220,12 +222,20 @@ function parseChatBody(body: unknown): ParsedChat {
       };
     });
   }
+  if (aspectRatio !== undefined && typeof aspectRatio !== "string") {
+    throw new HttpError(400, "'aspectRatio' must be a string");
+  }
+  const ratio = typeof aspectRatio === "string" && aspectRatio ? aspectRatio : "auto";
+  if (!ASPECT_RATIOS.includes(ratio)) {
+    throw new HttpError(400, `'aspectRatio' must be one of: ${ASPECT_RATIOS.join(", ")}`);
+  }
   return {
     message: message ?? "",
     imageDataUrls: images,
     history: hist,
     model: effectiveModel,
     edit: edit === true,
+    aspectRatio: ratio,
   };
 }
 
@@ -250,8 +260,10 @@ function buildMessages(parsed: ParsedChat): ChatCompletionRequest["messages"] {
     { role: "system", content: SYSTEM_PROMPT },
     ...parsed.history,
   ];
-  const text =
-    parsed.message || "Critique this photo and give me a better prompt.";
+  let text = parsed.message || "Critique this photo and give me a better prompt.";
+  if (parsed.aspectRatio !== "auto") {
+    text += `\nAspect ratio: ${parsed.aspectRatio}.`;
+  }
   if (parsed.imageDataUrls.length > 0) {
     messages.push({
       role: "user",
@@ -326,6 +338,7 @@ async function collectImages(
 async function bflKontextEdit(
   prompt: string,
   imageDataUrl: string,
+  aspectRatio: string,
 ): Promise<string> {
   const res = await fetch(`${BFL_BASE_URL}/${BFL_MODEL}`, {
     method: "POST",
@@ -337,6 +350,7 @@ async function bflKontextEdit(
       prompt,
       image_url: imageDataUrl,
       output_format: "png",
+      ...(aspectRatio !== "auto" ? { aspect_ratio: aspectRatio } : {}),
     }),
   });
   if (!res.ok) {
@@ -403,6 +417,7 @@ async function handleChat(
     const editedUrl = await bflKontextEdit(
       extractBetterPrompt(reply),
       parsed.imageDataUrls[0],
+      parsed.aspectRatio,
     );
     sendJson(res, 200, {
       reply:

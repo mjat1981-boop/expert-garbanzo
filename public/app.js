@@ -9,6 +9,8 @@ const modelSelect = document.getElementById("model");
 const editModeEl = document.getElementById("edit-mode");
 const autospeakEl = document.getElementById("autospeak");
 const stopAudioBtn = document.getElementById("stop-audio");
+const aspectEl = document.getElementById("aspect");
+const pendingPrompts = new Map();
 const toastsEl = document.getElementById("toasts");
 const themeBtn = document.getElementById("theme-btn");
 const newChatBtn = document.getElementById("new-chat");
@@ -231,6 +233,27 @@ async function initModelSelect() {
   );
 }
 
+function maybeRenderVariations(bubble, span) {
+  const m = /\*\*Better prompt\*\*\s*([\s\S]+)/i.exec(span.textContent);
+  const section = m ? m[1] : span.textContent;
+  const opts = [...section.matchAll(/^\s*(\d+)[.)]\s+(.+)$/gm)];
+  if (opts.length < 2 || !bubble) return;
+  const row = document.createElement("div");
+  row.className = "msg-actions";
+  for (const [, n, label] of opts) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `🖼 Option ${n}`;
+    b.title = label.slice(0, 300);
+    b.addEventListener("click", () => {
+      input.value = `Generate the image for option ${n}`;
+      send();
+    });
+    row.appendChild(b);
+  }
+  bubble.appendChild(row);
+}
+
 function compareSlider(originalSrc, editedSrc) {
   const wrap = document.createElement("div");
   wrap.className = "cmp";
@@ -389,13 +412,73 @@ async function refreshPreviews() {
     wrap.appendChild(el);
     wrap.appendChild(x);
     previewsEl.appendChild(wrap);
+    if (pendingPrompts.has(img)) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "prompt-chip";
+      chip.textContent = "🧾 embedded prompt";
+      chip.title = "Insert the generation prompt embedded in this PNG";
+      chip.addEventListener("click", () => {
+        input.value = pendingPrompts.get(img);
+        input.focus();
+      });
+      previewsEl.appendChild(chip);
+    }
   }
+}
+
+async function extractPngPrompt(dataUrl) {
+  try {
+    if (!dataUrl.startsWith("data:image/png")) return null;
+    const buf = await (await fetch(dataUrl)).arrayBuffer();
+    const b = new Uint8Array(buf);
+    if (b.length < 8 || b[0] !== 0x89 || b[1] !== 0x50 || b[2] !== 0x4e || b[3] !== 0x47) {
+      return null;
+    }
+    const latin1 = (arr) => new TextDecoder("latin1").decode(arr);
+    const inflate = async (bytes) => {
+      const ds = new DecompressionStream("deflate");
+      const stream = new Blob([bytes]).stream().pipeThrough(ds);
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    };
+    let off = 8;
+    while (off + 12 <= b.length) {
+      const len = ((b[off] << 24) | (b[off + 1] << 16) | (b[off + 2] << 8) | b[off + 3]) >>> 0;
+      const type = String.fromCharCode(b[off + 4], b[off + 5], b[off + 6], b[off + 7]);
+      const start = off + 8;
+      const raw = b.slice(start, start + len);
+      if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
+        const z = raw.indexOf(0);
+        const key = latin1(raw.slice(0, z)).toLowerCase();
+        if (key === "parameters" || key === "prompt") {
+          if (type === "tEXt") return latin1(raw.slice(z + 1));
+          if (type === "zTXt") return new TextDecoder().decode(await inflate(raw.slice(z + 2)));
+          let p = z + 1;
+          const compFlag = raw[p];
+          p += 2;
+          p = raw.indexOf(0, p) + 1;
+          p = raw.indexOf(0, p) + 1;
+          let textBytes = raw.slice(p);
+          if (compFlag === 1) textBytes = await inflate(textBytes);
+          return new TextDecoder().decode(textBytes);
+        }
+      }
+      off = start + len + 4;
+      if (type === "IEND") break;
+    }
+  } catch {}
+  return null;
 }
 
 fileInput.addEventListener("change", async () => {
   const files = Array.from(fileInput.files || []);
   for (const f of files) {
-    pendingImages.push(await readFileAsDataUrl(f));
+    const dataUrl = await readFileAsDataUrl(f);
+    pendingImages.push(dataUrl);
+    if (!pendingPrompts.has(dataUrl)) {
+      const prompt = await extractPngPrompt(dataUrl);
+      if (prompt) pendingPrompts.set(dataUrl, prompt);
+    }
   }
   fileInput.value = "";
   refreshPreviews();
@@ -433,12 +516,14 @@ async function send() {
           history: history.slice(0, -1),
           model: modelSelect.value,
           edit: true,
+          aspectRatio: aspectEl.value,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
       fullReply = data.reply || "";
       span.textContent = fullReply;
+      maybeRenderVariations(span.parentElement, span);
       for (const src of data.images ?? []) {
         const wrap = document.createElement("div");
         wrap.className = "gen-img";
@@ -472,6 +557,7 @@ async function send() {
         imageDataUrls,
         history: history.slice(0, -1),
         model: modelSelect.value,
+        aspectRatio: aspectEl.value,
       }),
     });
     if (!res.ok || !res.body) {
@@ -506,6 +592,7 @@ async function send() {
         } else if (evt.done) {
           fullReply = evt.reply || fullReply;
           span.textContent = fullReply || "…";
+          maybeRenderVariations(span.parentElement, span);
           for (const src of evt.images ?? []) {
             const wrap = document.createElement("div");
             wrap.className = "gen-img";
