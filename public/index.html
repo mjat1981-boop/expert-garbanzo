@@ -18,6 +18,15 @@
           <span id="cost" class="status" title="Tokens used this session">🪙 0</span>
           <button id="new-chat" type="button" title="Clear chat and start over (Ctrl+K)">🗒 New chat</button>
           <button id="theme-btn" type="button" title="Toggle light/dark theme">🌙</button>
+          <details class="key-box">
+            <summary title="Set the API key on the server (held in server memory only)">🔑 API key</summary>
+            <div class="key-form">
+              <input id="api-key" type="password" placeholder="MISTRAL_API_KEY" autocomplete="off" />
+              <input id="bfl-key" type="password" placeholder="BFL_API_KEY (optional)" autocomplete="off" />
+              <button id="key-save" type="button">Save</button>
+              <span id="key-status" class="status"></span>
+            </div>
+          </details>
         </div>
       </header>
 

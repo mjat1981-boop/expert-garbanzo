@@ -170,6 +170,62 @@ function initPersona() {
   rebuildPersonaOptions();
 }
 
+const keyInput = document.getElementById("api-key");
+const bflKeyInput = document.getElementById("bfl-key");
+const keySaveBtn = document.getElementById("key-save");
+const keyStatus = document.getElementById("key-status");
+
+keySaveBtn.addEventListener("click", async () => {
+  const key = keyInput.value.trim();
+  if (!key) {
+    toast("Paste your MISTRAL_API_KEY first", "error");
+    return;
+  }
+  keySaveBtn.disabled = true;
+  try {
+    const r = await apiFetch("/api/key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, bflKey: bflKeyInput.value.trim() || undefined }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `Failed (${r.status})`);
+    sessionStorage.setItem("lens.apikey", key);
+    if (bflKeyInput.value.trim()) sessionStorage.setItem("lens.bflkey", bflKeyInput.value.trim());
+    keyInput.value = "";
+    bflKeyInput.value = "";
+    keyStatus.textContent = "key set on server ✓";
+    toast("API key saved — held server-side only, sent only to api.mistral.ai", "info");
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    keySaveBtn.disabled = false;
+  }
+});
+
+async function initKey() {
+  try {
+    const r = await apiFetch("/api/key/status");
+    if (r.ok && (await r.json()).set) {
+      keyStatus.textContent = "key set on server ✓";
+      return;
+    }
+  } catch {}
+  const saved = sessionStorage.getItem("lens.apikey");
+  if (saved) {
+    keyStatus.textContent = "re-applying saved key…";
+    await apiFetch("/api/key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        key: saved,
+        bflKey: sessionStorage.getItem("lens.bflkey") || undefined,
+      }),
+    }).catch(() => {});
+    keyStatus.textContent = "key set on server ✓";
+  }
+}
+
 document.querySelectorAll(".quick-ask").forEach((btn) => {
   btn.addEventListener("click", () => {
     input.value = btn.dataset.q;
@@ -1071,3 +1127,4 @@ initPersona();
 loadMdPersonas();
 renderSavedPrompts();
 initHistory();
+initKey();

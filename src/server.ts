@@ -50,7 +50,7 @@ const VOICE_LLM_MODEL = process.env.VOICE_LLM_MODEL ?? "mistral-small-latest";
 const VOICE_STT_MODEL =
   process.env.VOICE_STT_MODEL ?? "voxtral-mini-transcribe-realtime-3";
 const VOICE_TTS_MODEL = process.env.VOICE_TTS_MODEL ?? "voxtral-mini-tts-3";
-const BFL_API_KEY = process.env.BFL_API_KEY ?? "";
+let BFL_API_KEY = process.env.BFL_API_KEY ?? "";
 const BFL_MODEL = process.env.BFL_MODEL ?? "flux-kontext-pro";
 const BFL_BASE_URL = "https://api.blackforestlabs.ai/v1";
 const APP_TOKEN = process.env.APP_TOKEN ?? "";
@@ -104,7 +104,33 @@ const VOICE_WELCOME_MESSAGE =
   "Hey, I'm Lens. Describe your AI photo, or ask me how to make its prompt better.";
 
 const apiKey = process.env.MISTRAL_API_KEY;
-const client = apiKey ? new Mistral({ apiKey }) : null;
+let client = apiKey ? new Mistral({ apiKey }) : null;
+
+async function handleKeySet(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> {
+  const body = (await readJson(req)) as Record<string, unknown>;
+  const { key, bflKey } = body;
+  if (typeof key !== "string" || !key.trim()) {
+    throw new HttpError(400, "'key' is required");
+  }
+  if (key.trim().length > 200) {
+    throw new HttpError(400, "'key' looks too long");
+  }
+  process.env.MISTRAL_API_KEY = key.trim();
+  client = new Mistral({ apiKey: key.trim() });
+  if (typeof bflKey === "string" && bflKey.trim()) {
+    if (bflKey.trim().length > 200) throw new HttpError(400, "'bflKey' looks too long");
+    process.env.BFL_API_KEY = bflKey.trim();
+    BFL_API_KEY = bflKey.trim();
+  }
+  sendJson(res, 200, { ok: true });
+}
+
+function handleKeyStatus(res: http.ServerResponse): void {
+  sendJson(res, 200, { set: Boolean(client) });
+}
 
 class HttpError extends Error {
   constructor(
@@ -815,6 +841,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && pathname === "/api/speech") {
       await handleSpeech(req, res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/key") {
+      await handleKeySet(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/key/status") {
+      handleKeyStatus(res);
       return;
     }
     if (req.method === "GET" && pathname === "/api/personas") {

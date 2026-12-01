@@ -635,3 +635,65 @@ header p {
   border-color: #c9d2e2;
   color: #1c2230;
 }
+
+.key-box {
+  position: relative;
+}
+
+.key-box summary {
+  cursor: pointer;
+  background: #2a3345;
+  border: 1px solid #3a465e;
+  border-radius: 8px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  color: #c6cede;
+  list-style: none;
+}
+
+.key-form {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  background: #1c2230;
+  border: 1px solid #3a465e;
+  border-radius: 10px;
+  padding: 0.6rem;
+  z-index: 60;
+  width: 280px;
+}
+
+.key-form input {
+  background: #0f1115;
+  border: 1px solid #2a3345;
+  border-radius: 8px;
+  color: #e8eaf0;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.key-form button {
+  background: #2b6cb0;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 0.4rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+[data-theme="light"] .key-box summary,
+[data-theme="light"] .key-form {
+  background: #ffffff;
+  border-color: #c9d2e2;
+  color: #1c2230;
+}
+
+[data-theme="light"] .key-form input {
+  background: #f4f6fa;
+  border-color: #c9d2e2;
+  color: #1c2230;
+}

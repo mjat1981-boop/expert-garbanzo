@@ -14,7 +14,10 @@ using a voice you cloned from your own audio file.
   stream in live (SSE via `client.chat.stream`). Pick a **persona** (preset
   critic or your own custom description) and every reply is written from that
   perspective. The critique layer never refuses: it always critiques the image
-  you send.
+  you send. Personas also load from Markdown files: drop `.md` files into
+  `personas/` (first `# heading` = name, body = persona) and they appear in
+  the dropdown under "📄 from personas/*.md" (`GET /api/personas` reads the
+  folder live; an example ships in `personas/Street Photographer.md`).
 - **Pictures back** — ask the agent to edit/regenerate the photo ("show me the
   improved version") and it calls Mistral's built-in `image_generation` tool;
   generated images render inline with a download button.
@@ -109,6 +112,7 @@ docker compose up --build    # http://localhost:3000, reads .env, persists data/
     `{ voiceId, name }` via `client.audio.voices.create`.
   - `POST /api/speech` — `{ text, voiceId? }` → `audio/mpeg` bytes via
     `client.audio.speech.complete`.
+  - `GET /api/personas` — lists `personas/*.md` files as `{ id, name, desc }`.
 - `public/` — vanilla HTML/CSS/JS chat UI. `public/voice.js` uses the SDK's
   browser voice-agent module (`@mistralai/mistralai/extra/voice-agents/browser`
   + `livekit-client`) and is bundled to `public/voice.bundle.js` with esbuild.
