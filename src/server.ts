@@ -113,7 +113,7 @@ Reply with exactly these sections:
 2. One camera move from this list, or "fixed camera" if only the subject should move: slow push-in, slow pull-out, pan left, pan right, orbit around the subject, tracking shot, handheld camera.
 3. One speed word from this list: slowly, gently, quickly.
 4. Optional natural details from this list: hair moving in the breeze, blinking naturally, clothes moving in the wind, soft light flicker (also fine: water rippling).
-MOTION ONLY: the prompt must contain nothing but movement — the action, the camera move, the speed word, and optional natural details. Never describe the subject, the scene, the framing, the lighting, the mood or the style; the image already supplies all of that. Banned in the prompt: "cinematic", "close-up", "tight on their faces", "beautiful", "stunning", and any mention of who/where/what is in the picture.
+MOTION ONLY: the prompt must contain nothing but movement — the action, the camera move, the speed word, and optional natural details. Never describe the subject, the scene, the framing, the lighting, the mood or the style; the image already supplies all of that. Banned in the prompt: "cinematic", "close-up", "tight on their faces", "beautiful", "stunning", and any mention of who/where/what is in the picture. Before finalizing, scan every word of the prompt: if any word describes the image instead of moving it, delete it.
 Good example: "she slowly turns her head and smiles, hair moving in the breeze, slow push-in". Bad examples: "a beautiful woman in a red dress standing in a park" (describes the picture, no movement) and "cinematic clip that begins tight on their faces, then slowly zooms" (re-describes the framing the image already shows).
 Keep it short: about one action and one camera move per 5-second part — many events in one part looks rushed or smeared. For a multi-part video, output one prompt per part as separate lines (line 1 = part 2, line 2 = part 3, ...; a blank line reuses the main prompt), each ≤ 30 words, and make each part continue from where the last one ended (part 1 "she turns to the camera", part 2 "she smiles and waves").
 
@@ -458,6 +458,9 @@ function buildMessages(parsed: ParsedChat): ChatCompletionRequest["messages"] {
   let text = parsed.message || "Critique this photo and give me a better prompt.";
   if (parsed.aspectRatio !== "auto") {
     text += `\nAspect ratio: ${parsed.aspectRatio}.`;
+  }
+  if (parsed.mode === "wan22") {
+    text += `\n\nHARD RULE for the positive prompt: MOTION ONLY — one action + one camera move + one speed word (+ optional natural detail), 30 words max. Do NOT describe the subject, scene, framing, lighting, mood or style; the attached image already shows all of that. No words like "cinematic", "close-up", "tight on", "beautiful", and nothing about who/where the picture is. Correct example: "she slowly turns her head and smiles, hair moving in the breeze, slow push-in".`;
   }
   if (parsed.imageDataUrls.length > 0) {
     messages.push({
