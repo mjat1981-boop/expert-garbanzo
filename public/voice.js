@@ -85,3 +85,13 @@ export async function stopVoiceCall() {
     await current.close("user_interrupt").catch(() => {});
   }
 }
+
+export function setMicEnabled(enabled) {
+  const track = session?.localTrack;
+  if (track) track.enabled = enabled;
+  return Boolean(track);
+}
+
+export function isMicEnabled() {
+  return session?.localTrack ? session.localTrack.enabled : false;
+}

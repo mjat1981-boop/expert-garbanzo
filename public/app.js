@@ -1,4 +1,9 @@
-import { startVoiceCall, stopVoiceCall, getLastAgentAudio } from "./voice.bundle.js";
+import {
+  startVoiceCall,
+  stopVoiceCall,
+  getLastAgentAudio,
+  setMicEnabled,
+} from "./voice.bundle.js";
 
 const messagesEl = document.getElementById("messages");
 const form = document.getElementById("composer");
@@ -10,6 +15,10 @@ const editModeEl = document.getElementById("edit-mode");
 const autospeakEl = document.getElementById("autospeak");
 const stopAudioBtn = document.getElementById("stop-audio");
 const aspectEl = document.getElementById("aspect");
+const talkBtn = document.getElementById("talk-btn");
+const muteBtn = document.getElementById("mute-btn");
+const emotionEl = document.getElementById("emotion");
+const voiceAudioEl = document.getElementById("voice-audio");
 const pendingPrompts = new Map();
 const toastsEl = document.getElementById("toasts");
 const themeBtn = document.getElementById("theme-btn");
@@ -116,10 +125,12 @@ async function playBlob(blob) {
 stopAudioBtn.addEventListener("click", stopAudio);
 
 async function speakText(text) {
+  const emotion = emotionEl.value;
+  const input = emotion ? `<emotion:${emotion}> ${text}` : text;
   const res = await fetch("/api/speech", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, voiceId: clonedVoiceId ?? undefined }),
+    body: JSON.stringify({ text: input, voiceId: clonedVoiceId ?? undefined }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -766,35 +777,47 @@ voiceBtn.addEventListener("click", async () => {
         inCall = true;
         voiceBtn.textContent = "📴 End call";
         repeatBtn.disabled = false;
+        talkBtn.disabled = false;
+        muteBtn.disabled = false;
         voiceStatus.textContent = "Live — talk to the agent";
       },
       onState: (state) => {
         voiceStatus.textContent = `Agent: ${state}`;
       },
       onTranscript: (seg) => {
-        let span = transcriptSpans.get(seg.id);
-        if (!span) {
-          span = addBubble(seg.role, "");
-          transcriptSpans.set(seg.id, span);
+        let entry = transcriptSpans.get(seg.id);
+        if (!entry) {
+          entry = { role: seg.role, span: addBubble(seg.role, "") };
+          transcriptSpans.set(seg.id, entry);
         }
-        span.textContent = seg.content;
+        entry.span.textContent = seg.content;
       },
       onDisconnected: () => {
         inCall = false;
         voiceBtn.textContent = "🎙️ Start voice call";
         repeatBtn.disabled = true;
+        talkBtn.disabled = true;
+        muteBtn.disabled = true;
         voiceStatus.textContent = "Call ended";
+        for (const { role, span } of transcriptSpans.values()) {
+          if (span.textContent.trim()) {
+            history.push({ role, content: span.textContent });
+          }
+        }
+        if (transcriptSpans.size > 0) {
+          saveHistory();
+          toast("Voice call saved to chat history", "info");
+        }
         transcriptSpans.clear();
-      },
+      }
       onError: (message) => {
         voiceStatus.textContent = `Error: ${message}`;
         toast(message);
       },
       onAudioTrack: (e) => {
         if (e.source !== "remote") return;
-        const el = document.getElementById("voice-audio");
-        el.srcObject = new MediaStream([e.track]);
-        el.play().catch((err) => {
+        voiceAudioEl.srcObject = new MediaStream([e.track]);
+        voiceAudioEl.play().catch((err) => {
           voiceStatus.textContent = `Audio blocked by browser — click the page, then Replay. (${err.name})`;
         });
       },
@@ -804,6 +827,21 @@ voiceBtn.addEventListener("click", async () => {
   } finally {
     voiceBtn.disabled = false;
   }
+});
+
+const talkDown = () => setMicEnabled(true);
+const talkUp = () => setMicEnabled(false);
+talkBtn.addEventListener("mousedown", talkDown);
+talkBtn.addEventListener("touchstart", talkDown);
+window.addEventListener("mouseup", talkUp);
+window.addEventListener("touchend", talkUp);
+talkBtn.addEventListener("click", () => {
+  if (inCall) setMicEnabled(true);
+});
+
+muteBtn.addEventListener("click", () => {
+  voiceAudioEl.muted = !voiceAudioEl.muted;
+  muteBtn.textContent = voiceAudioEl.muted ? "🔇" : "🔊";
 });
 
 repeatBtn.addEventListener("click", () => {

@@ -24,6 +24,15 @@
         <button id="voice-btn" type="button">🎙️ Start voice call</button>
         <button id="repeat-btn" type="button" title="Replay the agent's last words" disabled>🔁 Replay</button>
         <button id="stop-audio" type="button" title="Stop any playing audio" disabled>⏹ Stop audio</button>
+        <button id="talk-btn" type="button" title="Hold to talk (push-to-talk)" disabled>🎤 Talk</button>
+        <button id="mute-btn" type="button" title="Mute/unmute agent audio" disabled>🔊</button>
+        <select id="emotion" title="Emotion tag for spoken replies (Voxtral 3 inline tags)">
+          <option value="">neutral</option>
+          <option value="happy">happy</option>
+          <option value="sad">sad</option>
+          <option value="angry">angry</option>
+          <option value="whisper">whisper</option>
+        </select>
         <span id="voice-status" class="status"></span>
       </section>
 
