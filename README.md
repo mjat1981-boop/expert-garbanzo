@@ -27,6 +27,8 @@ Chat model: `mistral-small-latest`.
 
 ## Setup
 
+Requires Node.js 22 or newer.
+
 ```bash
 npm install
 cp .env.example .env   # then put your MISTRAL_API_KEY=... in .env
