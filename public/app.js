@@ -56,6 +56,19 @@ function syncPersonaUI() {
   }
 }
 
+let mdPersonas = [];
+
+async function loadMdPersonas() {
+  try {
+    const r = await apiFetch("/api/personas");
+    if (r.ok) {
+      const d = await r.json();
+      mdPersonas = Array.isArray(d.personas) ? d.personas : [];
+    }
+  } catch {}
+  rebuildPersonaOptions();
+}
+
 function rebuildPersonaOptions() {
   const wanted = localStorage.getItem(PERSONA_KEY) || "";
   personaEl.textContent = "";
@@ -83,6 +96,19 @@ function rebuildPersonaOptions() {
       personaEl.appendChild(o);
     }
   }
+  if (mdPersonas.length > 0) {
+    const sep = document.createElement("option");
+    sep.disabled = true;
+    sep.value = "__sep_md__";
+    sep.textContent = "— from personas/*.md —";
+    personaEl.appendChild(sep);
+    for (const p of mdPersonas) {
+      const o = document.createElement("option");
+      o.value = "md:" + p.id;
+      o.textContent = "📄 " + p.name;
+      personaEl.appendChild(o);
+    }
+  }
   personaEl.value =
     [...personaEl.options].some((o) => o.value === wanted) ? wanted : "";
   syncPersonaUI();
@@ -93,6 +119,10 @@ function personaValue() {
   if (v === "__custom__") return personaCustomEl.value.trim();
   if (v.startsWith("saved:")) {
     const p = getPersonaLib().find((x) => x.id === v.slice(6));
+    return p ? p.desc : "";
+  }
+  if (v.startsWith("md:")) {
+    const p = mdPersonas.find((x) => x.id === v.slice(3));
     return p ? p.desc : "";
   }
   return v;
@@ -1038,5 +1068,6 @@ async function initHistory() {
 
 initModelSelect();
 initPersona();
+loadMdPersonas();
 renderSavedPrompts();
 initHistory();

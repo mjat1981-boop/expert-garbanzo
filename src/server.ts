@@ -1,6 +1,6 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Mistral } from "@mistralai/mistralai";
@@ -58,6 +58,7 @@ const RATE_LIMIT = Number(process.env.RATE_LIMIT ?? 60);
 const RATE_WINDOW_MS = 60_000;
 const DATA_DIR = path.join(PUBLIC_DIR, "..", "data");
 const HISTORY_FILE = path.join(DATA_DIR, "history.json");
+const PERSONAS_DIR = path.join(PUBLIC_DIR, "..", "personas");
 const MAX_BODY_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 8;
 const ASPECT_RATIOS = ["auto", "1:1", "4:5", "3:4", "16:9", "9:16"];
@@ -235,8 +236,8 @@ function parseChatBody(body: unknown): ParsedChat {
   }
   const personaText =
     typeof persona === "string" && persona.trim() ? persona.trim() : "";
-  if (personaText.length > 500) {
-    throw new HttpError(400, "'persona' is too long (max 500 characters)");
+  if (personaText.length > 2000) {
+    throw new HttpError(400, "'persona' is too long (max 2000 characters)");
   }
   return {
     message: message ?? "",
@@ -288,6 +289,28 @@ async function readServerHistory(): Promise<HistoryMessage[]> {
 async function writeServerHistory(history: HistoryMessage[]): Promise<void> {
   await mkdir(DATA_DIR, { recursive: true });
   await writeFile(HISTORY_FILE, JSON.stringify(history.slice(-200)));
+}
+
+async function handlePersonasGet(res: http.ServerResponse): Promise<void> {
+  let files: string[] = [];
+  try {
+    files = await readdir(PERSONAS_DIR);
+  } catch {
+    files = [];
+  }
+  const personas: Array<{ id: string; name: string; desc: string }> = [];
+  for (const file of files.filter((f) => f.toLowerCase().endsWith(".md")).sort()) {
+    try {
+      const raw = await readFile(path.join(PERSONAS_DIR, file), "utf8");
+      const heading = raw.split(/\r?\n/).find((l) => l.startsWith("#"));
+      const name = heading
+        ? heading.replace(/^#+\s*/, "").trim()
+        : file.replace(/\.md$/i, "");
+      const desc = (raw.replace(/^#[^\n]*\n?/, "").trim() || raw.trim()).slice(0, 2000);
+      personas.push({ id: file, name, desc });
+    } catch {}
+  }
+  sendJson(res, 200, { personas });
 }
 
 async function handleHistoryGet(res: http.ServerResponse): Promise<void> {
@@ -792,6 +815,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && pathname === "/api/speech") {
       await handleSpeech(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/personas") {
+      await handlePersonasGet(res);
       return;
     }
     if (req.method === "GET" && pathname === "/api/history") {

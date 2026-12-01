@@ -9,9 +9,12 @@ using a voice you cloned from your own audio file.
 ## Features
 
 - **Photo critique chat** — upload one or more photos (any `image/*`) and get
-  a critique plus a ready-to-paste improved prompt. The critique layer never
-  refuses: it always critiques the image you send. Replies stream in live
-  (SSE via `client.chat.stream`).
+  structured sections — **What I see / What I like / What I don't like /
+  Critique / Better prompt** — with one-click quick-asks for each. Replies
+  stream in live (SSE via `client.chat.stream`). Pick a **persona** (preset
+  critic or your own custom description) and every reply is written from that
+  perspective. The critique layer never refuses: it always critiques the image
+  you send.
 - **Pictures back** — ask the agent to edit/regenerate the photo ("show me the
   improved version") and it calls Mistral's built-in `image_generation` tool;
   generated images render inline with a download button.
