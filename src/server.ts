@@ -167,7 +167,13 @@ function parseChatBody(body: unknown): {
       ) {
         throw new HttpError(400, "Invalid history entry");
       }
-      return { role, content };
+      return {
+        role,
+        content:
+          role === "assistant" && content.trim() === ""
+            ? "(image response)"
+            : content,
+      };
     });
   }
   return {
@@ -226,7 +232,7 @@ async function handleChat(
     temperature: 0.7,
   });
   const replyMessage = completion.choices?.[0]?.message;
-  const reply = contentToText(replyMessage?.content);
+  const rawReply = contentToText(replyMessage?.content);
 
   const images: string[] = [];
   if (Array.isArray(replyMessage?.content)) {
@@ -250,6 +256,8 @@ async function handleChat(
     }
   }
 
+  const reply =
+    rawReply || (images.length > 0 ? "Here is the regenerated image:" : "");
   sendJson(res, 200, { reply, images });
 }
 
