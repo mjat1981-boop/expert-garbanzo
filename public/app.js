@@ -50,6 +50,7 @@ newChatBtn.addEventListener("click", () => {
   transcriptSpans.clear();
   localStorage.removeItem(HISTORY_KEY);
   messagesEl.textContent = "";
+  saveHistory();
   toast("Started a new chat", "info");
 });
 
