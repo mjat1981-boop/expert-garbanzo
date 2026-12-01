@@ -594,7 +594,7 @@ async function handleVoiceClone(
     sampleAudio: match[1],
     sampleFilename:
       typeof filename === "string" && filename ? filename : "sample.wav",
-    retentionNotice: 30,
+    retentionNotice: 365,
   });
 
   sendJson(res, 200, { voiceId: voice.id, name: voice.name });

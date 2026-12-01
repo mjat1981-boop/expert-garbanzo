@@ -404,6 +404,75 @@ form.addEventListener("submit", (e) => {
   send();
 });
 
+const MAX_CLONE_SECONDS = 20;
+
+function audioBufferToWav(buffer) {
+  const numChannels = 1;
+  const sampleRate = buffer.sampleRate;
+  const samples = buffer.getChannelData(0);
+  const dataLength = samples.length * 2;
+  const bufferLength = 44 + dataLength;
+  const wav = new ArrayBuffer(bufferLength);
+  const view = new DataView(wav);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, bufferLength - 8, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * 2, true);
+  view.setUint16(32, numChannels * 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataLength, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return wav;
+}
+
+async function prepareCloneSample(dataUrl) {
+  try {
+    const buf = await (await fetch(dataUrl)).arrayBuffer();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const audioBuf = await ctx.decodeAudioData(buf.slice(0));
+    const duration = audioBuf.duration;
+    if (duration <= MAX_CLONE_SECONDS) {
+      ctx.close?.();
+      return { dataUrl, duration, trimmed: false };
+    }
+    const len = Math.floor(MAX_CLONE_SECONDS * audioBuf.sampleRate);
+    const off = new OfflineAudioContext(1, len, audioBuf.sampleRate);
+    const src = off.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(off.destination);
+    src.start(0, 0, MAX_CLONE_SECONDS);
+    const rendered = await off.startRendering();
+    ctx.close?.();
+    const bytes = new Uint8Array(audioBufferToWav(rendered));
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return {
+      dataUrl: "data:audio/wav;base64," + btoa(bin),
+      duration,
+      trimmed: true,
+      trimmedTo: rendered.duration,
+    };
+  } catch {
+    return { dataUrl, duration: null, trimmed: false };
+  }
+}
+
 cloneBtn.addEventListener("click", async () => {
   const file = cloneFile.files[0];
   const name = cloneName.value.trim();
@@ -416,13 +485,21 @@ cloneBtn.addEventListener("click", async () => {
     return;
   }
   cloneBtn.disabled = true;
-  cloneStatus.textContent = "Cloning voice…";
+  cloneStatus.textContent = "Preparing sample…";
   try {
-    const audioDataUrl = await readFileAsDataUrl(file);
+    const raw = await readFileAsDataUrl(file);
+    const sample = await prepareCloneSample(raw);
+    cloneStatus.textContent = sample.trimmed
+      ? `Sample was ${sample.duration.toFixed(1)}s — trimmed to ${sample.trimmedTo.toFixed(1)}s (cloning works best with 5–25s of clean speech). Cloning…`
+      : "Cloning voice…";
     const res = await fetch("/api/voice/clone", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, audioDataUrl, filename: file.name }),
+      body: JSON.stringify({
+        name,
+        audioDataUrl: sample.dataUrl,
+        filename: sample.trimmed ? "trimmed-sample.wav" : file.name,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Clone failed (${res.status})`);
