@@ -8,6 +8,7 @@ const previewsEl = document.getElementById("previews");
 const modelSelect = document.getElementById("model");
 const editModeEl = document.getElementById("edit-mode");
 const autospeakEl = document.getElementById("autospeak");
+const stopAudioBtn = document.getElementById("stop-audio");
 const sendBtn = document.getElementById("send");
 const voiceBtn = document.getElementById("voice-btn");
 const repeatBtn = document.getElementById("repeat-btn");
@@ -24,6 +25,51 @@ const PROMPTS_KEY = "lens.savedPrompts";
 const MODEL_KEY = "lens.model";
 const AUTOSPEAK_KEY = "lens.autospeak";
 
+let currentAudio = null;
+
+function stopAudio() {
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+    } catch {}
+    currentAudio = null;
+  }
+  stopAudioBtn.disabled = true;
+}
+
+async function playBlob(blob) {
+  stopAudio();
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  currentAudio = audio;
+  stopAudioBtn.disabled = false;
+  try {
+    await new Promise((resolve, reject) => {
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        if (currentAudio === audio) {
+          currentAudio = null;
+          stopAudioBtn.disabled = true;
+        }
+        resolve();
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Audio playback failed"));
+      };
+      audio.play().catch(reject);
+    });
+  } catch (err) {
+    if (currentAudio === audio) {
+      currentAudio = null;
+      stopAudioBtn.disabled = true;
+    }
+    throw err;
+  }
+}
+
+stopAudioBtn.addEventListener("click", stopAudio);
+
 async function speakText(text) {
   const res = await fetch("/api/speech", {
     method: "POST",
@@ -34,20 +80,7 @@ async function speakText(text) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || `Speech failed (${res.status})`);
   }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  await new Promise((resolve, reject) => {
-    const audio = new Audio(url);
-    audio.onended = () => {
-      URL.revokeObjectURL(url);
-      resolve();
-    };
-    audio.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Audio playback failed"));
-    };
-    audio.play().catch(reject);
-  });
+  await playBlob(await res.blob());
 }
 
 const DEFAULT_MODELS = [
@@ -159,10 +192,25 @@ function addBubble(role, text, imageDataUrl, images = []) {
   const bubble = document.createElement("div");
   bubble.className = `message ${role}`;
   if (imageDataUrl) {
+    const wrap = document.createElement("div");
+    wrap.className = "img-wrap";
     const img = document.createElement("img");
     img.src = imageDataUrl;
     img.alt = "Uploaded photo";
-    bubble.appendChild(img);
+    wrap.appendChild(img);
+    if (role === "user") {
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "img-x";
+      x.textContent = "✕";
+      x.title = "Remove this photo";
+      x.addEventListener("click", () => {
+        wrap.remove();
+        if (lastImage === imageDataUrl) lastImage = null;
+      });
+      wrap.appendChild(x);
+    }
+    bubble.appendChild(wrap);
   }
   for (const src of images) {
     const wrap = document.createElement("div");
@@ -240,15 +288,24 @@ function readFileAsDataUrl(file) {
 async function refreshPreviews() {
   previewsEl.textContent = "";
   for (const img of pendingImages) {
+    const wrap = document.createElement("div");
+    wrap.className = "img-wrap";
     const el = document.createElement("img");
     el.src = img;
     el.className = "preview";
-    el.title = "Click to remove";
-    el.addEventListener("click", () => {
+    el.alt = "Pending upload";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "img-x";
+    x.textContent = "✕";
+    x.title = "Remove this photo";
+    x.addEventListener("click", () => {
       pendingImages = pendingImages.filter((p) => p !== img);
       refreshPreviews();
     });
-    previewsEl.appendChild(el);
+    wrap.appendChild(el);
+    wrap.appendChild(x);
+    previewsEl.appendChild(wrap);
   }
 }
 
@@ -577,8 +634,11 @@ repeatBtn.addEventListener("click", () => {
     voiceStatus.textContent = "Nothing to replay yet — let the agent speak first.";
     return;
   }
-  const audio = new Audio(URL.createObjectURL(blob));
-  audio.play().catch(() => {});
+  playBlob(blob)
+    .then(() => {
+      voiceStatus.textContent = "Live — talk to the agent";
+    })
+    .catch(() => {});
   voiceStatus.textContent = "Replaying last words…";
 });
 

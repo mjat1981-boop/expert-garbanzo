@@ -330,3 +330,44 @@ header p {
   cursor: pointer;
   user-select: none;
 }
+
+.img-wrap {
+  position: relative;
+  display: inline-block;
+  margin-bottom: 0.3rem;
+}
+
+.img-wrap img {
+  display: block;
+  border-radius: 8px;
+}
+
+.img-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#stop-audio {
+  background: #4a1d1d;
+  color: #f0c6c6;
+  border: 1px solid #7a2e2e;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+#stop-audio:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
