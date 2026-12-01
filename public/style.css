@@ -371,3 +371,142 @@ header p {
   opacity: 0.5;
   cursor: default;
 }
+
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.header-actions button {
+  background: #2a3345;
+  color: #c6cede;
+  border: 1px solid #3a465e;
+  border-radius: 8px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+#toasts {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  z-index: 50;
+  max-width: 340px;
+}
+
+.toast {
+  border-radius: 8px;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.85rem;
+  background: #4a1d1d;
+  border: 1px solid #7a2e2e;
+  color: #f0c6c6;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.toast.info {
+  background: #1d3a4a;
+  border-color: #2e5a7a;
+  color: #c6e8f0;
+}
+
+.cmp {
+  position: relative;
+  max-width: 320px;
+  margin: 0.3rem 0;
+}
+
+.cmp img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.cmp .cmp-top {
+  position: absolute;
+  inset: 0;
+}
+
+.cmp .cmp-range {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  width: calc(100% - 20px);
+  accent-color: #2b6cb0;
+}
+
+.cmp-label {
+  position: absolute;
+  top: 6px;
+  font-size: 0.7rem;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  border-radius: 6px;
+  padding: 0.1rem 0.4rem;
+}
+
+.cmp-label.left { left: 8px; }
+.cmp-label.right { right: 8px; }
+
+[data-theme="light"] body {
+  background: #f4f6fa;
+  color: #1c2230;
+}
+
+[data-theme="light"] header p,
+[data-theme="light"] .status {
+  color: #5a6478;
+}
+
+[data-theme="light"] .message.assistant {
+  background: #ffffff;
+  border-color: #d5dbe7;
+  color: #1c2230;
+}
+
+[data-theme="light"] .panels details,
+[data-theme="light"] #prompt,
+[data-theme="light"] #model,
+[data-theme="light"] .clone-form input[type="text"] {
+  background: #ffffff;
+  border-color: #d5dbe7;
+  color: #1c2230;
+}
+
+[data-theme="light"] .header-actions button,
+[data-theme="light"] #repeat-btn,
+[data-theme="light"] .msg-actions button,
+[data-theme="light"] .copy-btn,
+[data-theme="light"] .edit-toggle {
+  background: #e8ecf4;
+  border-color: #c9d2e2;
+  color: #1c2230;
+}
+
+[data-theme="light"] .saved-prompts span {
+  color: #5a6478;
+}
+
+@media (max-width: 640px) {
+  .composer-row {
+    flex-wrap: wrap;
+  }
+
+  #prompt {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  #model {
+    max-width: none;
+  }
+
+  .message {
+    max-width: 95%;
+  }
+}

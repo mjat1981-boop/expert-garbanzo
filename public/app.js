@@ -9,6 +9,49 @@ const modelSelect = document.getElementById("model");
 const editModeEl = document.getElementById("edit-mode");
 const autospeakEl = document.getElementById("autospeak");
 const stopAudioBtn = document.getElementById("stop-audio");
+const toastsEl = document.getElementById("toasts");
+const themeBtn = document.getElementById("theme-btn");
+const newChatBtn = document.getElementById("new-chat");
+const THEME_KEY = "lens.theme";
+
+function toast(msg, type = "error") {
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  toastsEl.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  themeBtn.textContent = t === "light" ? "☀️" : "🌙";
+  localStorage.setItem(THEME_KEY, t);
+}
+
+themeBtn.addEventListener("click", () =>
+  applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"),
+);
+applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+
+newChatBtn.addEventListener("click", () => {
+  history = [];
+  lastImage = null;
+  transcriptSpans.clear();
+  localStorage.removeItem(HISTORY_KEY);
+  messagesEl.textContent = "";
+  toast("Started a new chat", "info");
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && document.activeElement !== input) {
+    e.preventDefault();
+    input.focus();
+  }
+  if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    newChatBtn.click();
+  }
+});
 const sendBtn = document.getElementById("send");
 const voiceBtn = document.getElementById("voice-btn");
 const repeatBtn = document.getElementById("repeat-btn");
@@ -188,6 +231,41 @@ async function initModelSelect() {
   );
 }
 
+function compareSlider(originalSrc, editedSrc) {
+  const wrap = document.createElement("div");
+  wrap.className = "cmp";
+  const base = document.createElement("img");
+  base.src = originalSrc;
+  base.className = "cmp-base";
+  base.alt = "Original";
+  const top = document.createElement("img");
+  top.src = editedSrc;
+  top.className = "cmp-top";
+  top.alt = "Edited";
+  top.style.clipPath = "inset(0 50% 0 0)";
+  const labelL = document.createElement("span");
+  labelL.className = "cmp-label left";
+  labelL.textContent = "original";
+  const labelR = document.createElement("span");
+  labelR.className = "cmp-label right";
+  labelR.textContent = "edited";
+  const range = document.createElement("input");
+  range.type = "range";
+  range.min = "0";
+  range.max = "100";
+  range.value = "50";
+  range.className = "cmp-range";
+  range.addEventListener("input", () => {
+    top.style.clipPath = `inset(0 ${100 - Number(range.value)}% 0 0)`;
+  });
+  wrap.appendChild(base);
+  wrap.appendChild(top);
+  wrap.appendChild(labelL);
+  wrap.appendChild(labelR);
+  wrap.appendChild(range);
+  return wrap;
+}
+
 function addBubble(role, text, imageDataUrl, images = []) {
   const bubble = document.createElement("div");
   bubble.className = `message ${role}`;
@@ -215,15 +293,19 @@ function addBubble(role, text, imageDataUrl, images = []) {
   for (const src of images) {
     const wrap = document.createElement("div");
     wrap.className = "gen-img";
-    const img = document.createElement("img");
-    img.src = src;
-    img.alt = "Generated image";
+    if (role === "assistant" && lastImage) {
+      wrap.appendChild(compareSlider(lastImage, src));
+    } else {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "Generated image";
+      wrap.appendChild(img);
+    }
     const dl = document.createElement("a");
     dl.href = src;
     dl.download = "generated.png";
     dl.textContent = "Download ⬇";
     dl.className = "dl";
-    wrap.appendChild(img);
     wrap.appendChild(dl);
     bubble.appendChild(wrap);
   }
@@ -253,6 +335,7 @@ function addBubble(role, text, imageDataUrl, images = []) {
         await speakText(span.textContent);
       } catch (err) {
         voiceStatus.textContent = err.message;
+        toast(err.message);
       } finally {
         speakBtn.disabled = false;
         speakBtn.textContent = "🔊 Speak";
@@ -376,6 +459,7 @@ async function send() {
       if (autospeakEl.checked && fullReply) {
         speakText(fullReply).catch((err) => {
           voiceStatus.textContent = err.message;
+          toast(err.message);
         });
       }
       return;
@@ -425,15 +509,19 @@ async function send() {
           for (const src of evt.images ?? []) {
             const wrap = document.createElement("div");
             wrap.className = "gen-img";
-            const img = document.createElement("img");
-            img.src = src;
-            img.alt = "Generated image";
+            if (lastImage) {
+              wrap.appendChild(compareSlider(lastImage, src));
+            } else {
+              const img = document.createElement("img");
+              img.src = src;
+              img.alt = "Generated image";
+              wrap.appendChild(img);
+            }
             const dl = document.createElement("a");
             dl.href = src;
             dl.download = "generated.png";
             dl.textContent = "Download ⬇";
             dl.className = "dl";
-            wrap.appendChild(img);
             wrap.appendChild(dl);
             span.parentElement.insertBefore(wrap, span);
           }
@@ -445,6 +533,7 @@ async function send() {
     if (autospeakEl.checked && fullReply) {
       speakText(fullReply).catch((err) => {
         voiceStatus.textContent = err.message;
+        toast(err.message);
       });
     }
   } catch (err) {
@@ -564,6 +653,7 @@ cloneBtn.addEventListener("click", async () => {
     cloneStatus.textContent = `Cloned "${data.name}" → voiceId ${data.voiceId} (used in voice calls)`;
   } catch (err) {
     cloneStatus.textContent = err.message;
+    toast(err.message);
   } finally {
     cloneBtn.disabled = false;
   }
@@ -611,6 +701,7 @@ voiceBtn.addEventListener("click", async () => {
       },
       onError: (message) => {
         voiceStatus.textContent = `Error: ${message}`;
+        toast(message);
       },
       onAudioTrack: (e) => {
         if (e.source !== "remote") return;

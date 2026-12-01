@@ -14,6 +14,10 @@
           Upload AI-generated photos to get a critique and a better prompt —
           or start a voice call with the agent.
         </p>
+        <div class="header-actions">
+          <button id="new-chat" type="button" title="Clear chat and start over (Ctrl+K)">🗒 New chat</button>
+          <button id="theme-btn" type="button" title="Toggle light/dark theme">🌙</button>
+        </div>
       </header>
 
       <section class="voice-bar">
@@ -71,6 +75,7 @@
       </form>
     </main>
     <audio id="voice-audio" autoplay playsinline></audio>
+    <div id="toasts"></div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
