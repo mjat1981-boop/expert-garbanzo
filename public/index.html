@@ -7,123 +7,127 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <main class="app">
-      <header>
-        <h1>AI Photo Critic</h1>
-        <p>
-          Upload AI-generated photos to get a critique and a better prompt —
-          or start a voice call with the agent.
-        </p>
-        <div class="header-actions">
-          <span id="cost" class="status" title="Tokens used this session">🪙 0</span>
-          <button id="new-chat" type="button" title="Clear chat and start over (Ctrl+K)">🗒 New chat</button>
-          <button id="theme-btn" type="button" title="Toggle light/dark theme">🌙</button>
-          <details class="key-box">
-            <summary title="Set the API key on the server (held in server memory only)">🔑 API key</summary>
-            <div class="key-form">
-              <input id="api-key" type="password" placeholder="MISTRAL_API_KEY" autocomplete="off" />
-              <input id="bfl-key" type="password" placeholder="BFL_API_KEY (optional)" autocomplete="off" />
-              <button id="key-save" type="button">Save</button>
-              <span id="key-status" class="status"></span>
+    <div class="app">
+      <aside class="sidebar">
+        <header>
+          <h1>AI Photo Critic</h1>
+          <p>
+            Upload AI-generated photos to get a critique and a better prompt &mdash;
+            or start a voice call with the agent.
+          </p>
+          <div class="header-actions">
+            <span id="cost" class="status" title="Tokens used this session">🪙 0</span>
+            <button id="new-chat" type="button" title="Clear chat and start over (Ctrl+K)">🗒 New chat</button>
+            <button id="theme-btn" type="button" title="Toggle light/dark theme">🌙</button>
+            <details class="key-box">
+              <summary title="Set the API key on the server (held in server memory only)">🔑 API key</summary>
+              <div class="key-form">
+                <input id="api-key" type="password" placeholder="MISTRAL_API_KEY" autocomplete="off" />
+                <input id="bfl-key" type="password" placeholder="BFL_API_KEY (optional)" autocomplete="off" />
+                <button id="key-save" type="button">Save</button>
+                <span id="key-status" class="status"></span>
+              </div>
+            </details>
+          </div>
+        </header>
+
+        <section class="voice-bar">
+          <button id="voice-btn" type="button">🎙️ Start voice call</button>
+          <button id="repeat-btn" type="button" title="Replay the agent's last words" disabled>🔁 Replay</button>
+          <button id="stop-audio" type="button" title="Stop any playing audio" disabled>⏹ Stop audio</button>
+          <button id="talk-btn" type="button" title="Hold to talk (push-to-talk)" disabled>🎤 Talk</button>
+          <button id="mute-btn" type="button" title="Mute/unmute agent audio" disabled>🔊</button>
+          <select id="emotion" title="Emotion tag for spoken replies (Voxtral 3 inline tags)">
+            <option value="">neutral</option>
+            <option value="happy">happy</option>
+            <option value="sad">sad</option>
+            <option value="angry">angry</option>
+            <option value="whisper">whisper</option>
+          </select>
+          <span id="voice-status" class="status"></span>
+        </section>
+
+        <section class="persona-row">
+          <select id="mode" title="Chat mode">
+            <option value="critic">💬 Critique</option>
+            <option value="chat">🗣 Persona chat</option>
+            <option value="wan22">🎬 WAN 2.2 video settings</option>
+          </select>
+          <select id="persona" title="Persona the critic adopts"></select>
+          <input
+            id="persona-custom"
+            type="text"
+            placeholder="Describe your own persona (e.g. 'a 1970s film photographer who loves grain')"
+            maxlength="500"
+            hidden
+          />
+          <button id="persona-save" type="button" title="Save this custom persona to your library" hidden>💾</button>
+          <button id="persona-del" type="button" title="Delete the selected saved persona" hidden>🗑</button>
+          <span class="quick-asks">
+            <button type="button" class="quick-ask" data-q="What do you see in this image?">👁 What do you see?</button>
+            <button type="button" class="quick-ask" data-q="What do you like about this image?">👍 What do you like?</button>
+            <button type="button" class="quick-ask" data-q="What don't you like about this image?">👎 What don't you like?</button>
+          </span>
+        </section>
+
+        <section class="panels">
+          <details>
+            <summary>Clone a voice from an audio file</summary>
+            <div class="clone-form">
+              <input
+                id="clone-name"
+                type="text"
+                placeholder="Voice name (e.g. Maya)"
+                maxlength="100"
+              />
+              <input id="clone-file" type="file" accept="audio/*" />
+              <button id="clone-btn" type="button">Clone voice</button>
+              <span id="clone-status" class="status"></span>
             </div>
           </details>
-        </div>
-      </header>
+          <details>
+            <summary>Saved prompts (<span id="saved-count">0</span>)</summary>
+            <ul id="saved-prompts" class="saved-prompts"></ul>
+          </details>
+        </section>
+      </aside>
 
-      <section class="voice-bar">
-        <button id="voice-btn" type="button">🎙️ Start voice call</button>
-        <button id="repeat-btn" type="button" title="Replay the agent's last words" disabled>🔁 Replay</button>
-        <button id="stop-audio" type="button" title="Stop any playing audio" disabled>⏹ Stop audio</button>
-        <button id="talk-btn" type="button" title="Hold to talk (push-to-talk)" disabled>🎤 Talk</button>
-        <button id="mute-btn" type="button" title="Mute/unmute agent audio" disabled>🔊</button>
-        <select id="emotion" title="Emotion tag for spoken replies (Voxtral 3 inline tags)">
-          <option value="">neutral</option>
-          <option value="happy">happy</option>
-          <option value="sad">sad</option>
-          <option value="angry">angry</option>
-          <option value="whisper">whisper</option>
-        </select>
-        <span id="voice-status" class="status"></span>
-      </section>
+      <main class="chat">
+        <section id="messages" class="messages" aria-live="polite"></section>
 
-      <section id="messages" class="messages" aria-live="polite"></section>
-
-      <section class="panels">
-        <details>
-          <summary>Clone a voice from an audio file</summary>
-          <div class="clone-form">
+        <form id="composer" class="composer">
+          <div id="previews" class="previews"></div>
+          <div class="composer-row">
+            <label class="attach" title="Attach photo(s)">
+              📷
+              <input id="photo" type="file" accept="image/*" multiple hidden />
+            </label>
             <input
-              id="clone-name"
+              id="prompt"
               type="text"
-              placeholder="Voice name (e.g. Maya)"
-              maxlength="100"
+              placeholder="Ask about your photo, or just attach one…"
+              autocomplete="off"
             />
-            <input id="clone-file" type="file" accept="audio/*" />
-            <button id="clone-btn" type="button">Clone voice</button>
-            <span id="clone-status" class="status"></span>
+            <select id="model" title="Chat model"></select>
+            <label class="edit-toggle" title="Send the original photo to FLUX Kontext for true image-to-image editing (needs BFL_API_KEY on the server)">
+              <input id="edit-mode" type="checkbox" /> ✏️ Edit original
+            </label>
+            <select id="aspect" title="Aspect ratio for generated/edited images">
+              <option value="auto">auto ▾</option>
+              <option value="1:1">1:1</option>
+              <option value="4:5">4:5</option>
+              <option value="3:4">3:4</option>
+              <option value="16:9">16:9</option>
+              <option value="9:16">9:16</option>
+            </select>
+            <label class="edit-toggle" title="Read each assistant reply aloud using the cloned voice (or the default TTS voice)">
+              <input id="autospeak" type="checkbox" /> 🔊 Speak replies
+            </label>
+            <button id="send" type="submit">Send</button>
           </div>
-        </details>
-        <details>
-          <summary>Saved prompts (<span id="saved-count">0</span>)</summary>
-          <ul id="saved-prompts" class="saved-prompts"></ul>
-        </details>
-      </section>
-
-      <section class="persona-row">
-        <select id="mode" title="Chat mode">
-          <option value="critic">💬 Critique</option>
-          <option value="chat">🗣 Persona chat</option>
-          <option value="wan22">🎬 WAN 2.2 video settings</option>
-        </select>
-        <select id="persona" title="Persona the critic adopts"></select>
-        <input
-          id="persona-custom"
-          type="text"
-          placeholder="Describe your own persona (e.g. 'a 1970s film photographer who loves grain')"
-          maxlength="500"
-          hidden
-        />
-        <button id="persona-save" type="button" title="Save this custom persona to your library" hidden>💾</button>
-        <button id="persona-del" type="button" title="Delete the selected saved persona" hidden>🗑</button>
-        <span class="quick-asks">
-          <button type="button" class="quick-ask" data-q="What do you see in this image?">👁 What do you see?</button>
-          <button type="button" class="quick-ask" data-q="What do you like about this image?">👍 What do you like?</button>
-          <button type="button" class="quick-ask" data-q="What don't you like about this image?">👎 What don't you like?</button>
-        </span>
-      </section>
-
-      <form id="composer" class="composer">
-        <div id="previews" class="previews"></div>
-        <div class="composer-row">
-          <label class="attach" title="Attach photo(s)">
-            📷
-            <input id="photo" type="file" accept="image/*" multiple hidden />
-          </label>
-          <input
-            id="prompt"
-            type="text"
-            placeholder="Ask about your photo, or just attach one…"
-            autocomplete="off"
-          />
-          <select id="model" title="Chat model"></select>
-          <label class="edit-toggle" title="Send the original photo to FLUX Kontext for true image-to-image editing (needs BFL_API_KEY on the server)">
-            <input id="edit-mode" type="checkbox" /> ✏️ Edit original
-          </label>
-          <select id="aspect" title="Aspect ratio for generated/edited images">
-            <option value="auto">auto ▾</option>
-            <option value="1:1">1:1</option>
-            <option value="4:5">4:5</option>
-            <option value="3:4">3:4</option>
-            <option value="16:9">16:9</option>
-            <option value="9:16">9:16</option>
-          </select>
-          <label class="edit-toggle" title="Read each assistant reply aloud using the cloned voice (or the default TTS voice)">
-            <input id="autospeak" type="checkbox" /> 🔊 Speak replies
-          </label>
-          <button id="send" type="submit">Send</button>
-        </div>
-      </form>
-    </main>
+        </form>
+      </main>
+    </div>
     <audio id="voice-audio" autoplay playsinline></audio>
     <div id="toasts"></div>
     <script type="module" src="/app.js"></script>
